@@ -15,15 +15,15 @@
   <artifactId>gal-world-portal</artifactId>
   <!-- 版本号唯一来源：升级只改这一行。
        application.yml 用 @project.version@ 注入，构建脚本与 README 不再硬编码。 -->
-  <version>0.1.0</version>
-  <name>gal-world-portal</name>
-  <description>Gal World 门户：游戏库、会话管理、元数据</description>
-  <url>https://gitee.com/sander-o/gal-world</url>
+  <version>0.2.0</version>
+  <name>moeshelf-portal</name>
+  <description>萌栈门户：游戏库、会话管理、元数据</description>
+  <url>https://gitee.com/sander-o/moeshelf</url>
 
   <scm>
-    <connection>scm:git:https://gitee.com/sander-o/gal-world.git</connection>
-    <developerConnection>scm:git:https://gitee.com/sander-o/gal-world.git</developerConnection>
-    <url>https://gitee.com/sander-o/gal-world</url>
+    <connection>scm:git:https://gitee.com/sander-o/moeshelf.git</connection>
+    <developerConnection>scm:git:https://gitee.com/sander-o/moeshelf.git</developerConnection>
+    <url>https://gitee.com/sander-o/moeshelf</url>
   </scm>
 
   <developers>

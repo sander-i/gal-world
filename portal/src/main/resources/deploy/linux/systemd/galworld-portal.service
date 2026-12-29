@@ -1,5 +1,5 @@
 [Unit]
-Description=Gal World Portal (game library + session control)
+Description=MoeShelf Portal (game library + session control)
 After=network.target galworld-pulse.service
 Wants=galworld-pulse.service
 

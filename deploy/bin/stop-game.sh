@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 停止一个游戏会话
+# 萌栈 - 停止一个游戏会话
 # 用法: stop-game.sh <game-id>
 #
 # 顺序: 先杀 wine（触发 run-game.sh 的 wait 返回与 cleanup），再兜底清理。

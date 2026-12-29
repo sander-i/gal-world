@@ -108,7 +108,7 @@ public class LocaleMarketClient {
             checkTarget(uri);
             HttpRequest req = HttpRequest.newBuilder(uri)
                     .timeout(timeout)
-                    .header("User-Agent", "gal-world-portal/i18n-market")
+                    .header("User-Agent", "moeshelf-portal/i18n-market")
                     .header("Accept", "application/json,text/plain,application/xml,*/*")
                     .GET()
                     .build();

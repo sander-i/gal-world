@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 
 import java.nio.file.Path;
 
-/** Gal World 运行时目录，默认 {@code ~/galworld}，可用环境变量 GALWORLD_ROOT 覆盖。 */
+/** 萌栈运行时目录，默认 {@code ~/galworld}，可用环境变量 GALWORLD_ROOT 覆盖。 */
 @Configuration
 public class PathConfig {
 
@@ -37,7 +37,7 @@ public class PathConfig {
     }
 
     /**
-     * Gal World 的附属数据目录（媒体等），**与游戏本体目录同级**、不放在游戏目录里。
+     * 萌栈的附属数据目录（媒体等），**与游戏本体目录同级**、不放在游戏目录里。
      *
      * 理由：游戏本体要保持原样，多塞任何文件都可能触发引擎异常；
      * 同级目录又能保证「删游戏时附属数据跟着一起处理」。

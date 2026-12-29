@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 为「exe 在子目录」的游戏补齐运行时资源
+# 萌栈 - 为「exe 在子目录」的游戏补齐运行时资源
 # 用法: game-assets.sh <workdir> <exedir>
 #
 # 背景（2026-11-14 game-6ea85b30 实测）：

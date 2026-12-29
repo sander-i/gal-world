@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# 重启所有 Gal World 会话（清掉旧 Xvfb，按新参数重建）
+# 重启所有萌栈会话（清掉旧 Xvfb，按新参数重建）
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 

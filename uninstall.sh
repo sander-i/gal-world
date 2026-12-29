@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World —— 彻底卸载脚本（与 deploy.sh 同级）
+# 萌栈 —— 彻底卸载脚本（与 deploy.sh 同级）
 #
 # 与后台「一键卸载环境」的区别：页面的卸载只清到「门户还能跑」，方便切换环境；
 # 这个脚本是连门户一起销毁，机器回到装之前的裸状态。
@@ -226,7 +226,7 @@ if [[ "$KEEP_PACKAGES" -eq 0 ]] && dpkg --print-foreign-architectures 2>/dev/nul
   echo "   i386 架构仍在"; left=1
 fi
 if [[ "$left" -eq 0 ]]; then
-  echo "   无残留：gal-world 已从本机彻底移除"
+  echo "   无残留：萌栈已从本机彻底移除"
   # 自删只在清干净时做：还有残留时保留脚本，方便重跑排查
   SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
   if [[ -f "$SELF" ]]; then

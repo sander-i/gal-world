@@ -1,10 +1,10 @@
 {
-  "name": "gal-world-portal-ui",
+  "name": "moeshelf-portal-ui",
   "license": "MIT",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://gitee.com/sander-o/gal-world.git"
+    "url": "git+https://gitee.com/sander-o/moeshelf.git"
   },
   "type": "module",
   "scripts": {

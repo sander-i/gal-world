@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 启动一个游戏的完整会话
+# 萌栈 - 启动一个游戏的完整会话
 # 用法: run-game.sh <game-id>
 #
 # 链路:
@@ -73,7 +73,7 @@ set -a; . "$ENVFILE"; set +a
 : "${WIDTH:=1280}" "${HEIGHT:=720}" "${LOOPBACK_SLOT:=0}" "${LOOPBACK_CARD:=0}" "${FRAMERATE:=60,30-60}"
 # 早期手工注册的 game.env 可能没有 EXTRA_ENV；set -u 下缺键会让整个脚本退出
 : "${EXTRA_ENV:=}"
-# paintover 决定静止画面的质量：galgame 绝大多数时间画面是静止的，paintover 直接
+# paintover 决定静止画面的质量：视觉小说绝大多数时间画面是静止的，paintover 直接
 # 决定观感，比 video_crf 影响更大，所以比 VIDEO_CRF 更值得压低（12 → 8）。
 # 静止时只发一帧，平均码率几乎不变。
 # KEYFRAME_INTERVAL 的单位是**秒**，不是帧（Selkies settings.py 原文：
@@ -93,11 +93,11 @@ set -a; . "$ENVFILE"; set +a
 # 并配合 VIDEO_BITRATE 使用。
 : "${RATE_CONTROL_MODE:=crf}"
 
-# 音频码率：Selkies 默认 128 kbps（Opus）。galgame 的 BGM 与语音细节多，
+# 音频码率：Selkies 默认 128 kbps（Opus）。视觉小说的 BGM 与语音细节多，
 # 提到 192 kbps 带宽只多约 0.06 Mbps，局域网无压力。上限 510 kbps。
 : "${AUDIO_BITRATE:=192000}"
 
-# 4:4:4 全色度：细线、彩色文字边缘不再有 4:2:0 的色度溢出。galgame 静态画面多，
+# 4:4:4 全色度：细线、彩色文字边缘不再有 4:2:0 的色度溢出。视觉小说静态画面多，
 # 这项对文字锐度影响明显。默认开；浏览器解码器不支持 High 4:4:4 profile 时
 # Selkies 会为该客户端自动降回 4:2:0（源码 settings.py 的 video_fullcolor 说明），
 # 不会黑屏。要回退在 game.env 里写 VIDEO_FULLCOLOR=0。
@@ -107,7 +107,7 @@ set -a; . "$ENVFILE"; set +a
 # 顺序：game.env 的 WINE_HOME → 部署包解压的 <root>/.local/wine → 系统 PATH 里的 wine。
 #
 # 为什么要 WINE_HOME：旧式 WoW64 的 wine 把 32 位游戏跑在 32 位 Linux 进程里，
-# 地址空间只有 4 GiB，其中 Wine 自身预留约 2.5 GiB。大型 32 位 galgame（如
+# 地址空间只有 4 GiB，其中 Wine 自身预留约 2.5 GiB。大型 32 位视觉小说（如
 # SenrenBanka）在 D3D 初始化时会把它顶满，wined3d 申请 64 MiB GL buffer 失败后
 # 空指针写 → "has encountered a serious problem and needs to close"。
 # 用 --enable-archs=i386,x86_64 编出的 wow64 Wine 让 32 位 PE 跑进 64 位进程，

@@ -42,7 +42,7 @@ public final class CanvasPlanner {
      * 1008×616 判定收敛，画布就永久停在 1008×616，画面比原来糊得多。
      *
      * <p>1280×720 是软编码（llvmpipe + x264）能稳定承受的下限，也覆盖绝大多数
-     * galgame 的原生分辨率。低于它说明画布被压过，不是真实需要。
+     * 视觉小说的原生分辨率。低于它说明画布被压过，不是真实需要。
      */
     private static final int MIN_W = 1280;
     private static final int MIN_H = 720;

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 配置备份 / 恢复
+# 萌栈 - 配置备份 / 恢复
 # 用法:
 #   backup.sh            创建带时间戳的配置快照
 #   backup.sh list       列出已有快照

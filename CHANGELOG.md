@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+项目更名为 **萌栈（MoeShelf）**。对外展示名称、文档、仓库地址与默认更新源
+统一改用新名称，对外介绍改用「二次元视觉小说」等中性表述；内部运行标识
+（`gal-world-portal` 产物名、`~/galworld` 数据目录、`GALWORLD_*` 环境变量、
+systemd 单元名与 `gal-world.mv.db`）保持不变，无需迁移数据库。
+
+### 变更
+
+- 项目更名为 **萌栈 MoeShelf**
+- GitHub 与 Gitee 仓库更名为 `moeshelf`，默认更新源改为 `sander-o/moeshelf`
+- 中英文 README 与项目介绍分别按语言撰写
+
+### 升级说明
+
+更名按破坏性变更处理，版本号升至 `0.2.0`；内部存储与运行标识未变，
+现有安装可直接沿用。若旧安装覆盖过更新源，请改为 `sander-o/moeshelf`
+或清除覆盖值。
+
 ## [0.1.0] - 2026-11-21
 
 本版重做游玩画质链路：播放页不再按整块画布等比缩放，而是按游戏主窗口矩形裁剪；
@@ -200,9 +219,10 @@ JDK 自动升级豁免与窗口自动放大。
 见 `README.md` 的「已知限制」：Wine 下 4:3 渲染、无 GPU 时软渲染 + 软编码、
 Wine 自绘标题栏、必须走 HTTPS、Windows 冒烟检查覆盖面小于 Linux。
 
-[Unreleased]: https://gitee.com/sander-o/gal-world/compare/v0.1.0...master
-[0.1.0]: https://gitee.com/sander-o/gal-world/releases/tag/v0.1.0
-[0.0.4]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.4
-[0.0.3]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.3
-[0.0.2]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.2
-[0.0.1]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.1
+[Unreleased]: https://gitee.com/sander-o/moeshelf/compare/v0.2.0...master
+[0.2.0]: https://gitee.com/sander-o/moeshelf/releases/tag/v0.2.0
+[0.1.0]: https://gitee.com/sander-o/moeshelf/releases/tag/v0.1.0
+[0.0.4]: https://gitee.com/sander-o/moeshelf/releases/tag/v0.0.4
+[0.0.3]: https://gitee.com/sander-o/moeshelf/releases/tag/v0.0.3
+[0.0.2]: https://gitee.com/sander-o/moeshelf/releases/tag/v0.0.2
+[0.0.1]: https://gitee.com/sander-o/moeshelf/releases/tag/v0.0.1

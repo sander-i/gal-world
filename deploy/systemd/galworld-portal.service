@@ -1,5 +1,5 @@
 [Unit]
-Description=Gal World Portal (game library + session control)
+Description=MoeShelf Portal (game library + session control)
 After=network.target galworld-pulse.service
 Wants=galworld-pulse.service
 
@@ -14,7 +14,7 @@ Environment=GALWORLD_KEYSTORE=%h/galworld/data/certs/galworld.p12
 EnvironmentFile=-%h/.config/galworld/creds.env
 Environment=GALWORLD_KEY_ALIAS=galworld
 # 页面「设置 → 关于」显示的仓库地址（网页地址，不要带 .git）；fork 时改这里
-Environment=GALWORLD_REPO_URL=https://gitee.com/sander-o/gal-world
+Environment=GALWORLD_REPO_URL=https://gitee.com/sander-o/moeshelf
 ExecStart=/usr/bin/java -Xms128m -Xmx512m -Dfile.encoding=UTF-8 \
   -jar %h/galworld/lib/gal-world-portal.jar
 Restart=on-failure

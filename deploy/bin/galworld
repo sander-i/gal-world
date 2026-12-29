@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gal World - 游戏注册 CLI
+# 萌栈 - 游戏注册 CLI
 # 用法:
 #   galworld list
 #   galworld add <id> --name "显示名" --exe <绝对路径> [--width 1280] [--height 720] [--lang zh_CN.UTF-8]

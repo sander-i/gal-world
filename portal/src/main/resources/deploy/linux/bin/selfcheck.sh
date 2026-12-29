@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 全栈自检
+# 萌栈 全栈自检
 #
 # 自启策略：pulse 与 portal 开机自启，游戏会话默认不启动。
 # 因此这里不再假设游戏在跑 —— 只在确实运行时检查其音频链路。

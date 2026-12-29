@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 远程更新器。由 Portal 通过 systemd-run --user 拉起，独立于 Portal 存活。
+# 萌栈远程更新器。由 Portal 通过 systemd-run --user 拉起，独立于 Portal 存活。
 # 只更新 jar 与 H2；不触碰 games/、wineprefix、存档。
 set -Eeuo pipefail
 
@@ -18,7 +18,7 @@ PORTAL_PORT="${GALWORLD_PORTAL_PORT:-8088}"
 # 更新源可用 GALWORLD_UPDATE_API 指定；未指定时用 Portal 写进请求文件的地址。
 # systemd-run 的瞬态单元不继承 Portal 的环境变量，所以请求文件是主要来源。
 API="${GALWORLD_UPDATE_API:-}"
-DEFAULT_API="https://gitee.com/api/v5/repos/sander-o/gal-world"
+DEFAULT_API="https://gitee.com/api/v5/repos/sander-o/moeshelf"
 UNZIP="${UNZIP:-unzip}"
 # 私有 fork / 镜像的只读令牌：优先 GALWORLD_UPDATE_TOKEN，其次该文件（必须 0600，
 # 内容 GITEE_TOKEN=... 或 UPDATE_TOKEN=...）。

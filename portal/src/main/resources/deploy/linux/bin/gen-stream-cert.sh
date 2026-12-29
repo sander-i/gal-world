@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 生成 Selkies 用的自签证书
+# 萌栈 - 生成 Selkies 用的自签证书
 #
 # 用法: gen-stream-cert.sh [--force] [--extra-ip <server-ip>] [--extra-dns galworld.local]
 #
@@ -68,7 +68,7 @@ echo "  SAN: $SAN"
 
 openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout "$KEY" -out "$CRT" -days "$DAYS" \
-  -subj "/CN=galworld.local/O=Gal World" \
+  -subj "/CN=galworld.local/O=MoeShelf" \
   -addext "subjectAltName=$SAN" >/dev/null 2>&1
 
 chmod 600 "$KEY"

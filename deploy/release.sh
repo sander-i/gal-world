@@ -21,10 +21,10 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTAL="$REPO_ROOT/portal"
 OWNER="${GITEE_OWNER:-sander-o}"
-REPO="${GITEE_REPO:-gal-world}"
+REPO="${GITEE_REPO:-moeshelf}"
 API="https://gitee.com/api/v5/repos/$OWNER/$REPO"
 GH_OWNER="${GITHUB_OWNER:-sander-i}"
-GH_REPO="${GITHUB_REPO:-gal-world}"
+GH_REPO="${GITHUB_REPO:-moeshelf}"
 GH_API="https://api.github.com/repos/$GH_OWNER/$GH_REPO"
 JAVA_HOME_LOCAL="${JAVA_HOME_LOCAL:-/g/Program Files/Java/corretto-17.0.14}"
 DRY=0

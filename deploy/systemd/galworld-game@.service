@@ -1,5 +1,5 @@
 [Unit]
-Description=Gal World game session %i
+Description=MoeShelf game session %i
 After=galworld-pulse.service
 Wants=galworld-pulse.service
 

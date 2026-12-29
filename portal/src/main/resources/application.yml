@@ -72,7 +72,7 @@ galworld:
     enabled: ${GALWORLD_UPDATE_ENABLED:true}
     allow-override: ${GALWORLD_UPDATE_ALLOW_OVERRIDE:false}
     # 上游发布仓库（owner/repo）。fork 或换托管平台时用环境变量覆盖，不必改源码。
-    repo: ${GALWORLD_UPDATE_REPO:sander-o/gal-world}
+    repo: ${GALWORLD_UPDATE_REPO:sander-o/moeshelf}
     # 仓库网页根地址，用于拼接 Release 页面链接
     web-base: ${GALWORLD_UPDATE_WEB_BASE:https://gitee.com}
     # Release API 根地址

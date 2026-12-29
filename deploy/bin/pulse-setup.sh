@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - PulseAudio 音频源配置（幂等，可重复执行）
+# 萌栈 - PulseAudio 音频源配置（幂等，可重复执行）
 #
 # 每个游戏需要一条音频链：
 #   wine(ALSA hw:0,0,<slot>) → snd-aloop → (hw:0,1,<slot>)

@@ -15,15 +15,15 @@ test('仓库地址为空时不生成链接', () => {
 })
 
 test('去掉尾部斜杠，避免拼出双斜杠', () => {
-  assert.equal(normalizeRepoBase('https://gitee.com/sander-o/gal-world///'), 'https://gitee.com/sander-o/gal-world')
-  assert.equal(releasesUrl('https://gitee.com/sander-o/gal-world/'), 'https://gitee.com/sander-o/gal-world/releases')
+  assert.equal(normalizeRepoBase('https://gitee.com/sander-o/moeshelf///'), 'https://gitee.com/sander-o/moeshelf')
+  assert.equal(releasesUrl('https://gitee.com/sander-o/moeshelf/'), 'https://gitee.com/sander-o/moeshelf/releases')
 })
 
 test('Gitee 与 GitHub 用 releases 路径', () => {
-  assert.equal(releasesUrl('https://gitee.com/sander-o/gal-world'), 'https://gitee.com/sander-o/gal-world/releases')
+  assert.equal(releasesUrl('https://gitee.com/sander-o/moeshelf'), 'https://gitee.com/sander-o/moeshelf/releases')
   assert.equal(releasesUrl('https://github.com/o/r'), 'https://github.com/o/r/releases')
-  assert.equal(tagUrl('https://gitee.com/sander-o/gal-world', '0.0.1'),
-    'https://gitee.com/sander-o/gal-world/releases/tag/v0.0.1')
+  assert.equal(tagUrl('https://gitee.com/sander-o/moeshelf', '0.0.1'),
+    'https://gitee.com/sander-o/moeshelf/releases/tag/v0.0.1')
   assert.equal(tagUrl('https://github.com/o/r', '1.2.3'),
     'https://github.com/o/r/releases/tag/v1.2.3')
 })
