@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World - Windows 侧游戏注册 CLI（对应 Linux 的 deploy/bin/galworld）
+  萌栈 - Windows 侧游戏注册 CLI（对应 Linux 的 deploy/bin/galworld）
 
 .DESCRIPTION
   约定与 Linux 版一致：game.env 是运行时参数的唯一真相，Portal 只把它投影进数据库。

@@ -1,5 +1,5 @@
 [Unit]
-Description=Gal World PulseAudio (audio capture sources for game sessions)
+Description=MoeShelf PulseAudio (audio capture sources for game sessions)
 After=sound.target
 
 [Service]

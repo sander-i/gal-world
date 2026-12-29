@@ -1,6 +1,6 @@
 # 第三方组件声明 / Third-Party Notices
 
-Gal World 本体以 MIT 许可证发布（见 [`LICENSE`](LICENSE)）。本文件列出随发布物分发的第三方组件、其许可证，以及许可证全文所在位置。
+萌栈 本体以 MIT 许可证发布（见 [`LICENSE`](LICENSE)）。本文件列出随发布物分发的第三方组件、其许可证，以及许可证全文所在位置。
 
 本仓库**不包含**游戏本体、汉化补丁、游戏素材；也不包含下述部署期外部组件（Sunshine、Moonlight、Wine、Selkies、VB-Cable）的二进制——这些组件由部署流程在目标机器上从上游或内网镜像获取，按各自许可证使用。
 

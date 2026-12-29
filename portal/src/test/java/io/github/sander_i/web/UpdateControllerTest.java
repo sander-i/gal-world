@@ -18,7 +18,7 @@ class UpdateControllerTest {
     private UpdateService service() {
         UpdateService s = mock(UpdateService.class);
         var result = new UpdateService.CheckResult(
-                "0.1.0", "v0.1.1", "Gal World v0.1.1", true,
+                "0.1.0", "v0.1.1", "MoeShelf v0.1.1", true,
                 "发现新版本 v0.1.1", "https://x", "2026-11-07T21:00:00Z");
         when(s.check(false)).thenReturn(result);
         when(s.check(true)).thenReturn(result);
@@ -40,7 +40,7 @@ class UpdateControllerTest {
         Map<?, ?> body = (Map<?, ?>) res.getBody();
         assertEquals("0.1.0", body.get("currentVersion"));
         assertEquals("v0.1.1", body.get("latestVersion"));
-        assertEquals("Gal World v0.1.1", body.get("releaseName"));
+        assertEquals("MoeShelf v0.1.1", body.get("releaseName"));
         assertEquals(Boolean.TRUE, body.get("hasUpdate"));
         assertEquals("发现新版本 v0.1.1", body.get("message"));
         assertEquals("https://x", body.get("releaseUrl"));

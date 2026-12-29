@@ -1,10 +1,13 @@
-# Gal World
+# MoeShelf
 
 English | [简体中文](README.zh-CN.md)
 
-A self-hosted cloud gaming platform for Windows visual novels (galgames): deploy games to a Linux or
-Windows host and play them in a browser. The portal owns the game library, metadata, sessions, media,
-saves and operations; streaming is handled by Selkies (Linux) or Sunshine + Moonlight Web (Windows).
+MoeShelf is a self-hosted cloud gaming platform for anime-style Windows visual novels:
+deploy games to a Linux or Windows host and play them in a browser. Linux hosts are recommended —
+one-click setup for Wine, Selkies and the audio chain, plus an optional sign-in module. Windows hosts
+are supported too, with streaming handled by Sunshine + Moonlight Web. A pre-release build adds
+phone-browser play. The portal owns the game library, metadata, sessions, media, saves and
+operations.
 
 Latest release: see the Releases page. The version number lives only in `portal/pom.xml`; do not
 duplicate it in scripts, docs or `package.json`.
@@ -15,6 +18,9 @@ commercial product; self-hosting, issues and PRs are welcome, but no out-of-the-
 ## Features
 
 - **Browser play** — Selkies on Linux, Sunshine + Moonlight Web on Windows
+- **Phone play (pre-release)** — a responsive mobile layout lets you play from a phone browser,
+  with an optional virtual touchpad (off by default), screen wake lock and a single-viewer lease so
+  only one device holds a session's stream at a time
 - **Isolated games** — per-game wine prefix, Xvfb display, ALSA subdevice, audio chain and port
 - **Sessions survive disconnects** — closing the browser does not stop the game
 - **Library** — hero picks, filters by company / localization group / tag, search, quick start-stop

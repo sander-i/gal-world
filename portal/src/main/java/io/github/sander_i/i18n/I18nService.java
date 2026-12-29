@@ -462,8 +462,8 @@ public class I18nService {
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\">\n");
         sb.append("  <file source-language=\"zh-CN\" target-language=\"").append(id)
-                .append("\" original=\"gal-world\" datatype=\"plaintext\">\n");
-        sb.append("    <header><tool tool-id=\"gal-world\" tool-name=\"Gal World\"/></header>\n");
+                .append("\" original=\"moeshelf\" datatype=\"plaintext\">\n");
+        sb.append("    <header><tool tool-id=\"moeshelf\" tool-name=\"MoeShelf\"/></header>\n");
         sb.append("    <body>\n");
         int i = 0;
         for (Map.Entry<String, String> e : new java.util.TreeMap<>(msgs).entrySet()) {

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World - Windows 侧卸载（保留游戏与存档）
+  萌栈 - Windows 侧卸载（保留游戏与存档）
 
 .DESCRIPTION
   停门户与游戏会话、删计划任务与防火墙规则。
@@ -54,11 +54,13 @@ foreach ($l in $listeners) {
 
 Write-Host "`n== 删除防火墙规则"
 if (Test-Admin) {
+  Get-NetFirewallRule -DisplayName "MoeShelf Portal $Port" -ErrorAction SilentlyContinue |
+    Remove-NetFirewallRule
   Get-NetFirewallRule -DisplayName "Gal World Portal $Port" -ErrorAction SilentlyContinue |
     Remove-NetFirewallRule
   Get-NetFirewallRule -DisplayName 'Sunshine' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Get-NetFirewallRule -DisplayName 'Sunshine UDP' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-  Write-Host '已删除 Gal World 与 Sunshine 的防火墙规则（Sunshine 本体未卸载）'
+  Write-Host '已删除萌栈与 Sunshine 的防火墙规则（Sunshine 本体未卸载）'
 } else {
   Write-Warning '非管理员：跳过防火墙规则清理，请用管理员身份重跑'
 }

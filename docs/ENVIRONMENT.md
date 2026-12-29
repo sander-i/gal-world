@@ -45,7 +45,7 @@ Selkies 通过 WebRTC 推流；会话由 `systemctl --user` 管理，每游戏�
 
 **wow64 Wine（可选，大型 32 位作品需要）**：Wine 9.0 的旧式 WoW64 把 32 位游戏跑在
 32 位 Linux 进程里，地址空间只有 4 GiB，其中 Wine 自身预留约 2.5 GiB。大型 32 位
-galgame（如 SenrenBanka）在 D3D 初始化时会顶满，wined3d 申请 64 MiB GL buffer 失败后
+视觉小说（如 SenrenBanka）在 D3D 初始化时会顶满，wined3d 申请 64 MiB GL buffer 失败后
 空指针崩溃，表现为 "has encountered a serious problem and needs to close"。
 一键部署的「构建 wow64 Wine」步骤会用 `--enable-archs=i386,x86_64` 从源码编一份，
 装到 `~/.local/wine11`；需要的游戏在该游戏的 `game.env` 里写：

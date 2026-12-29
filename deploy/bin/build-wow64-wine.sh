@@ -5,7 +5,7 @@
 # 构建 wow64 版 Wine（--enable-archs=i386,x86_64）并装到指定前缀。
 #
 # 用途：旧式 WoW64 的 wine 把 32 位游戏跑在 32 位 Linux 进程里，地址空间只有 4 GiB，
-# Wine 自身还要预留约 2.5 GiB。大型 32 位 galgame 会在 D3D 初始化时顶满，
+# Wine 自身还要预留约 2.5 GiB。大型 32 位视觉小说会在 D3D 初始化时顶满，
 # wined3d 申请 64 MiB GL buffer 失败后空指针写，游戏弹 "has encountered a serious
 # problem and needs to close"（SenrenBanka，2026-11-11 实测）。wow64 构建让 32 位 PE
 # 跑进 64 位进程，4 GiB 上限消失。

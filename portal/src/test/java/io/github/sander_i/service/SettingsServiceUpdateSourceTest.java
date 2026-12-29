@@ -30,7 +30,7 @@ import static org.mockito.Mockito.when;
 class SettingsServiceUpdateSourceTest {
 
     private static final String API = "https://mirror.example/api/v1/repos";
-    private static final String REPO = "mirror/gal-world";
+    private static final String REPO = "mirror/moeshelf";
     private static final String WEB = "https://mirror.example";
 
     private SettingsService service(SettingRepository repo) {

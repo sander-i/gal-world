@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 音频测试：pulse 桥接 ALSA loopback
+# 萌栈音频测试：pulse 桥接 ALSA loopback
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 mkdir -p "$XDG_RUNTIME_DIR/pulse"
 exec pulseaudio --daemonize=no --exit-idle-time=-1 --log-target=stderr -n \

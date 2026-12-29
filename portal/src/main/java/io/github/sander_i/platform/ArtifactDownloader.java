@@ -275,7 +275,7 @@ public class ArtifactDownloader {
                             .getBytes(StandardCharsets.UTF_8));
             b.header("Authorization", "Basic " + token);
         }
-        b.header("User-Agent", "gal-world-portal/artifact-downloader");
+        b.header("User-Agent", "moeshelf-portal/artifact-downloader");
         return b;
     }
 

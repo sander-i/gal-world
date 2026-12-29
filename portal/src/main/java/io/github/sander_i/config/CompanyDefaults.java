@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * 常见 galgame 出品会社的默认数据。
+ * 常见视觉小说出品会社的默认数据。
  *
  * 只补缺失的公司：按 名称 + 别名 + 网址 判断，已存在则跳过，可重复执行。
  * 不覆盖用户已改过的记录。

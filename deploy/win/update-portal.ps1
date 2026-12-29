@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World Portal —— Windows 远程更新器
+  萌栈 Portal —— Windows 远程更新器
 
 .DESCRIPTION
   请求模式（默认，无 -Jar/-JarUrl）：读取 <Root>\data\update-request.json，
@@ -92,7 +92,7 @@ $BaseUrl = "${Scheme}://127.0.0.1:$Port"
 # 更新源优先级：环境变量 > Portal 写入的请求文件 > 内置默认值。
 # 连不上默认站时把请求文件里的 releaseApi 换掉即可，不必改这个脚本。
 $ApiFromEnv = $env:GALWORLD_UPDATE_API
-$DefaultApi = 'https://gitee.com/api/v5/repos/sander-o/gal-world'
+$DefaultApi = 'https://gitee.com/api/v5/repos/sander-o/moeshelf'
 $Api = ''
 # 令牌只从环境变量读取，不写日志、不进 argv
 $Token = $env:GALWORLD_UPDATE_TOKEN

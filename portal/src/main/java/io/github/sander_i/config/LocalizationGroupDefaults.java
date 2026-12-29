@@ -38,17 +38,17 @@ public class LocalizationGroupDefaults implements ApplicationRunner {
 
     static final List<Seed> DEFAULTS = List.of(
             new Seed("澄空学园", "cksk", "",
-                    "国内较早的 galgame 汉化与交流组织，参与多部 Key 系作品汉化。"),
+                    "国内较早的视觉小说汉化与交流组织，参与多部 Key 系作品汉化。"),
             new Seed("绯月", "KDays", "",
-                    "以论坛为依托的汉化组织，长期翻译 galgame 与相关作品。"),
+                    "以论坛为依托的汉化组织，长期翻译视觉小说与相关作品。"),
             new Seed("萌你妹汉化组", "", "",
-                    "活跃于 2010 年代的 galgame 汉化组。"),
+                    "活跃于 2010 年代的视觉小说汉化组。"),
             new Seed("汉风汉化组", "", "",
-                    "老牌 galgame 汉化组之一。"),
+                    "老牌视觉小说汉化组之一。"),
             new Seed("樱之空汉化组", "", "",
-                    "galgame 汉化组。"),
+                    "视觉小说汉化组。"),
             new Seed("星月汉化组", "", "",
-                    "galgame 汉化组。")
+                    "视觉小说汉化组。")
     );
 
     private final LocalizationGroupRepository groups;

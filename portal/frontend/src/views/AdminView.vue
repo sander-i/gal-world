@@ -1150,7 +1150,7 @@ onBeforeUnmount(() => {
           <input
             v-model="repoUrl"
             class="input"
-            placeholder="https://example.com/owner/gal-world"
+            placeholder="https://example.com/owner/moeshelf"
           />
           <div class="backup-bar" style="margin-top:10px">
             <button class="btn" :disabled="busy" @click="saveRepoUrl">{{ t("保存仓库地址") }}</button>
@@ -1187,7 +1187,7 @@ onBeforeUnmount(() => {
           <input
             v-model="updateRepo"
             class="input"
-            placeholder="owner/gal-world"
+            placeholder="owner/moeshelf"
           />
           <label class="artifact-label">{{ t("仓库网页根地址") }}</label>
           <input

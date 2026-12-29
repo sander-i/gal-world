@@ -30,7 +30,7 @@ public class ReleaseClient {
     private static final String DEFAULT_API = "https://gitee.com/api/v5/repos";
     private static final String DEFAULT_WEB_BASE = "https://gitee.com";
     /** 上游仓库路径（owner/repo）。fork 或自建发布时用 GALWORLD_UPDATE_REPO 覆盖。 */
-    private static final String DEFAULT_REPO = "sander-o/gal-world";
+    private static final String DEFAULT_REPO = "sander-o/moeshelf";
     private static final int MAX_JSON = 512 * 1024;
 
     private final HttpClient http = HttpClient.newBuilder()
@@ -59,7 +59,7 @@ public class ReleaseClient {
         this.repoPath = "/" + repo.replaceAll("^/+|/+$", "");
         this.webBase = webBase.replaceAll("/+$", "");
         this.token = token == null ? "" : token.strip();
-        this.userAgent = "gal-world-portal/" + version;
+        this.userAgent = "moeshelf-portal/" + version;
         this.settings = settings;
     }
 

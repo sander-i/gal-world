@@ -3,8 +3,8 @@
 ## Linux 部署细节
 
 ```bash
-git clone https://gitee.com/sander-o/gal-world.git
-cd gal-world
+git clone https://gitee.com/sander-o/moeshelf.git
+cd moeshelf
 ./deploy.sh
 ```
 

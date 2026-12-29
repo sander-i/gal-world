@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World Portal —— Linux 一键引导脚本
+# 萌栈 —— Linux 一键引导脚本
 #
 # 一次准备基础环境：系统依赖 → JDK → 目录 → jar → 自签证书 → systemd 用户单元 → linger →
 # 防火墙 → 健康检查。中间的 Wine / Selkies / Sunshine / 音频链等一律走页面「一键部署」，不在这里做。
@@ -88,7 +88,7 @@ write_sudo_wrapper() {
   cat > "$ROOT/bin/galworld-sudo" <<'WRAPPER'
 #!/usr/bin/env bash
 # galworld-sudo-version: 4
-# Gal World 固定提权入口 —— 由 deploy.sh 生成，只实现后台部署需要的几个动作。
+# 萌栈固定提权入口 —— 由 deploy.sh 生成，只实现后台部署需要的几个动作。
 # 必须经 sudo 调用（sudoers 放行的也是这里的子命令），参数只接受下表里的值。
 set -euo pipefail
 
@@ -122,7 +122,7 @@ target_user() {
 jdk_autoupgrade_off() {
   local conf=/etc/apt/apt.conf.d/51galworld-jdk-autoupgrade
   cat > "$conf" <<'PIN'
-// Gal World：禁止 unattended-upgrades 自动升级 JDK 运行时。
+// 萌栈：禁止 unattended-upgrades 自动升级 JDK 运行时。
 // 门户是长期运行的 Java 进程，运行中被替换 JDK 会让内存镜像与磁盘上的
 // jspawnhelper 版本不匹配，此后所有 fork() 子进程失败（systemctl 调不到、
 // 会话状态永远 UNKNOWN、页面启动进度条卡 55%）。详见 docs/JDK-DRIFT.md。
@@ -441,7 +441,7 @@ install_sudo_entry() {
   local tmp_sudoers sub
   tmp_sudoers="$(mktemp)"
   {
-    echo "# 由 gal-world deploy.sh 生成：只放行固定提权入口，勿手工改"
+    echo "# 由 萌栈 deploy.sh 生成：只放行固定提权入口，勿手工改"
     for sub in packages jdk-autoupgrade-off wine-deps snd-aloop audio-group linger uninstall-sys uninstall-packages; do
       echo "$(id -un) ALL=(root) NOPASSWD: $SUDO_WRAPPER $sub"
     done
@@ -494,7 +494,7 @@ if [[ "$TLS" -eq 1 ]]; then
 fi
 cat > "$UNIT_DIR/$UNIT.service" <<EOF
 [Unit]
-Description=Gal World Portal (game library + session control)
+Description=MoeShelf Portal (game library + session control)
 After=network.target
 
 [Service]

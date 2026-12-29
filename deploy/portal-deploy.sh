@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World Portal 部署：本机构建 → 上传 jar → 安装单元 → 重启 → 自检
+# 萌栈部署：本机构建 → 上传 jar → 安装单元 → 重启 → 自检
 #
 # 用法（在 Windows Git Bash 下运行）:
 #   ./deploy/portal-deploy.sh [--build-only]

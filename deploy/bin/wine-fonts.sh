@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - Wine 前缀的中文字体兜底（幂等）
+# 萌栈 - Wine 前缀的中文字体兜底（幂等）
 # 用法：wine-fonts.sh <wineprefix> [中文字体文件]
 #
 # 为什么需要:

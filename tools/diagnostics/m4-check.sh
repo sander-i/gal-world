@@ -17,7 +17,7 @@ done
 
 echo "== 门户基础"
 [ "$(C -o /dev/null -w '%{http_code}' https://127.0.0.1:8088/api/health)" = 200 ] && ok "health 200" || bad "health"
-C https://127.0.0.1:8088/ | grep -q 'Gal World' && ok "首页可渲染" || bad "首页"
+C https://127.0.0.1:8088/ | grep -q '萌栈' && ok "首页可渲染" || bad "首页"
 [ "$(C -o /dev/null -w '%{http_code}' https://127.0.0.1:8088/settings)" = 200 ] && ok "设置页路由" || bad "设置页路由"
 
 echo "== M4-1 切换模式"

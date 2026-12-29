@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 彻底重置：清掉所有残留 Xvfb / wine / selkies，然后按当前配置重启
+# 萌栈彻底重置：清掉所有残留 Xvfb / wine / selkies，然后按当前配置重启
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 

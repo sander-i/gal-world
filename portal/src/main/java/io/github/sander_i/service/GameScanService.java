@@ -94,7 +94,7 @@ public class GameScanService {
         Set<String> onDisk = new java.util.HashSet<>();
         try (Stream<Path> entries = Files.list(dir)) {
             entries.filter(Files::isDirectory)
-                    // <id>.meta 是 Gal World 的附属数据目录，不是游戏
+                    // <id>.meta 是萌栈的附属数据目录，不是游戏
                     .filter(d -> !d.getFileName().toString().endsWith(".meta"))
                     .map(d -> d.resolve("game.env"))
                     .filter(Files::isRegularFile)

@@ -58,7 +58,7 @@ class UpdateServiceTest {
     }
 
     private ReleaseClient.Release release(String tag, String manifest) {
-        return new ReleaseClient.Release(tag, "Gal World " + tag,
+        return new ReleaseClient.Release(tag, "MoeShelf " + tag,
                 "https://example.invalid/releases/tag/" + tag,
                 "2026-11-07T21:00:00Z", manifest);
     }

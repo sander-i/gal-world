@@ -159,7 +159,7 @@ public class LinuxEnvProbe implements EnvProbe {
         displayDetails.add(I18n.t("渲染: Mesa llvmpipe 软件渲染"));
 
         // wow64 wine：32 位 PE 跑进 64 位进程，绕开旧式 WoW64 的 4 GiB 地址空间上限。
-        // 大型 32 位 galgame 需要它，game.env 里用 WINE_HOME 指过来。
+        // 大型 32 位视觉小说需要它，game.env 里用 WINE_HOME 指过来。
         Path wow64Wine = paths.root().resolve(".local/wine11/bin/wine");
         boolean wow64 = Files.isExecutable(wow64Wine);
         String wow64Version = wow64 ? runner.output(wow64Wine.toString(), "--version") : "";

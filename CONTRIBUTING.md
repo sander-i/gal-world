@@ -4,7 +4,7 @@ English | [简体中文](CONTRIBUTING.zh-CN.md)
 
 A note on what this project is, to save misunderstandings later:
 
-Gal World is a self-built solution grown out of personal needs. It is **not a general-purpose
+MoeShelf is a self-built solution grown out of personal needs. It is **not a general-purpose
 product**: it does not promise out-of-the-box operation or backward compatibility, and not every
 platform combination has been verified by anyone. Issues and PRs are welcome, but the maintainer
 prioritizes scenarios they actually use.

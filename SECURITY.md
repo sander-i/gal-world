@@ -4,7 +4,7 @@ English | [简体中文](SECURITY.zh-CN.md)
 
 ## Security model
 
-Gal World is a **single-user, self-hosted tool**. Its design assumption is "runs only on your own
+MoeShelf is a **single-user, self-hosted tool**. Its design assumption is "runs only on your own
 machine or intranet, operated by you", not a multi-tenant service. Some defaults therefore look loose:
 
 | Setting | Default | Notes |

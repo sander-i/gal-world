@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
  */
 class SettingsServiceRepoUrlTest {
 
-    private static final String REPO = "https://example.com/owner/gal-world";
+    private static final String REPO = "https://example.com/owner/moeshelf";
 
     private SettingsService service(SettingRepository repo) {
         SettingsService s = new SettingsService(repo, e -> { }, i18n());
@@ -62,7 +62,7 @@ class SettingsServiceRepoUrlTest {
     @Test
     void 保存与默认值相同的地址等于清除该设置() {
         SettingRepository repo = mock(SettingRepository.class);
-        Setting stored = new Setting(SettingsService.KEY_REPO_URL, "https://old.example/gal-world");
+        Setting stored = new Setting(SettingsService.KEY_REPO_URL, "https://old.example/moeshelf");
         when(repo.findById(SettingsService.KEY_REPO_URL)).thenReturn(Optional.of(stored));
         when(repo.findAll()).thenReturn(List.of());
 

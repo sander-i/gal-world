@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World - Windows 侧一键部署脚本
+  萌栈 - Windows 侧一键部署脚本
 
 .DESCRIPTION
   完成门户在本机的落地：目录、证书、防火墙、开机自启，并检查 Sunshine 是否就绪。
@@ -102,7 +102,10 @@ Write-Step "配置防火墙"
 if ($SkipFirewall) {
   Write-Host '已跳过（-SkipFirewall）'
 } else {
-  $portalRule = "Gal World Portal $Port"
+  $portalRule = "MoeShelf Portal $Port"
+  # 旧名规则：升级安装时清掉，避免防火墙里残留两套
+  Get-NetFirewallRule -DisplayName "Gal World Portal $Port" -ErrorAction SilentlyContinue |
+    Remove-NetFirewallRule
   if (-not (Get-NetFirewallRule -DisplayName $portalRule -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -DisplayName $portalRule -Direction Inbound -Action Allow `
       -Protocol TCP -LocalPort $Port | Out-Null
@@ -182,7 +185,7 @@ if (-not $javaExe) {
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   Register-ScheduledTask -TaskName 'GalWorldPortal' -Action $action -Trigger $trigger `
-    -Settings $settings -Description 'Gal World 门户' -Force | Out-Null
+    -Settings $settings -Description '萌栈 门户' -Force | Out-Null
   Write-Host "已注册计划任务 GalWorldPortal（登录后启动 $javaExe -jar $targetJar）"
 }
 

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 元件同步：抓上游 → 校验 → 上传 Nexus → 生成 manifest
+# 萌栈元件同步：抓上游 → 校验 → 上传 Nexus → 生成 manifest
 #
 # 用法:
 #   ./sync-artifacts.sh [--check] [--only <id>] [--dry-run]

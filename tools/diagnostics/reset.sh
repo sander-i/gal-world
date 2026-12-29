@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# 彻底重置 Gal World 运行环境（会话 + pulse + loopback 模块）
+# 彻底重置萌栈运行环境（会话 + pulse + loopback 模块）
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 

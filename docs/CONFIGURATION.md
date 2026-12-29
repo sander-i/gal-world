@@ -20,7 +20,7 @@
 | `GALWORLD_UPDATE_ENABLED` | `true` | 是否允许远程更新 |
 | `GALWORLD_UPDATE_ALLOW_OVERRIDE` | `false` | 管理页允许指定 tag / 版本覆盖更新（含降级） |
 | `GALWORLD_UPDATE_API_BASE` | `https://gitee.com/api/v5/repos` | 更新源发布接口根地址 |
-| `GALWORLD_UPDATE_REPO` | `sander-o/gal-world` | 更新源仓库路径 `owner/repo` |
+| `GALWORLD_UPDATE_REPO` | `sander-o/moeshelf` | 更新源仓库路径 `owner/repo` |
 | `GALWORLD_UPDATE_WEB_BASE` | `https://gitee.com` | 更新源仓库网页根地址 |
 | `GALWORLD_UPDATE_TOKEN` | 空 | 私有仓库 / 镜像的只读令牌；Linux 更新器也可读 `~/.config/galworld-update.env` |
 | `GALWORLD_ARTIFACT_NEXUS` | 本机 Nexus | 一键部署元件下载源 |

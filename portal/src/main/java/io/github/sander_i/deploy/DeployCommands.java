@@ -52,7 +52,7 @@ public class DeployCommands {
                     // 会话状态永远 UNKNOWN、启动进度条卡 55%（详见 docs/JDK-DRIFT.md）。
                     // 独立文件不覆盖发行版 50/52 配置；手工升级不受影响。
                     "printf '%s\\n'"
-                            + " '// Gal World: 禁止自动升级 JDK（docs/JDK-DRIFT.md）'"
+                            + " '// 萌栈: 禁止自动升级 JDK（docs/JDK-DRIFT.md）'"
                             + " 'Unattended-Upgrade::Package-Blacklist {'"
                             + " '    \"openjdk-21-jre-headless$\";'"
                             + " '    \"openjdk-21-jre$\";'"
@@ -78,7 +78,7 @@ public class DeployCommands {
                     "tar -xf \"${artifact:linux.wine}\" -C \"${root}/.local/wine\" --strip-components=1"
             )),
             // wow64 wine：32 位 PE 跑进 64 位进程，绕开旧式 WoW64 的 4 GiB 地址空间上限
-            // （大型 32 位 galgame 会在 wined3d 分配 GL buffer 时空指针崩溃）。
+            // （大型 32 位视觉小说会在 wined3d 分配 GL buffer 时空指针崩溃）。
             // 只装编译依赖，构建本体交给 build-wow64-wine.sh，便于重复执行与排查。
             Map.entry("build-wine-wow64-deps", List.of(
                     "apt-get install -y build-essential bison flex gcc-multilib"

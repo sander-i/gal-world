@@ -5,7 +5,7 @@
 
 ## 这是什么
 
-Gal World 是**自建云游戏平台**：把 Windows 视觉小说（galgame）部署到 Linux 或 Windows 主机，
+萌栈是**自建云游戏平台**：把 Windows 二次元视觉小说部署到 Linux 或 Windows 主机，
 通过浏览器串流游玩。
 
 两个进程角色：

@@ -32,7 +32,7 @@ class HealthControllerTest {
     private static HealthController controller(String deployToken, String writeToken,
                                                boolean repoUrlPublic) {
         SettingsService settings = mock(SettingsService.class);
-        when(settings.repoUrl()).thenReturn("https://example.com/owner/gal-world");
+        when(settings.repoUrl()).thenReturn("https://example.com/owner/moeshelf");
         when(settings.repoUrlPublic()).thenReturn(repoUrlPublic);
         return new HealthController("0.1.4", settings,
                 new DeploySecurity(new PathConfig(tempDir.toString()), deployToken, "127.0.0.1/32"),
@@ -66,7 +66,7 @@ class HealthControllerTest {
     @Test
     void exposesRepoUrlWhenPublic() {
         Map<String, Object> body = controller("", "", true).health();
-        assertEquals("https://example.com/owner/gal-world", body.get("repoUrl"));
+        assertEquals("https://example.com/owner/moeshelf", body.get("repoUrl"));
     }
 
     @Test

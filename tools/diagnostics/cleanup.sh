@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# 清理所有 Gal World 手工测试进程（避免 pkill -f 自匹配，用脚本隔离命令行）
+# 清理所有萌栈手工测试进程（避免 pkill -f 自匹配，用脚本隔离命令行）
 set +euo pipefail
 
 echo "=== 停 selkies"

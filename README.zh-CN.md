@@ -1,10 +1,12 @@
-# Gal World
+# 萌栈
 
 [English](README.md) | 简体中文
 
-自建云游戏平台：把 Windows 视觉小说（galgame）部署到 Linux 或 Windows 主机，通过浏览器串流游玩。
-门户负责游戏库、元数据、会话、媒体、存档与运维；串流由 Selkies（Linux）或 Sunshine + Moonlight
-Web（Windows）承担。
+萌栈是自建云游戏平台：把 Windows 上的二次元视觉小说部署到 Linux 或 Windows 主机，
+通过浏览器串流游玩。
+推荐部署在 Linux 主机：一键装好 Wine / Selkies / 音频链，另含可选登录模块。Windows 主机同样
+支持部署，串流由 Sunshine + Moonlight Web 承担。预发版本已支持手机浏览器游玩。
+门户负责游戏库、元数据、会话、媒体、存档与运维。
 
 最新版本见 Releases 页面。版本号唯一来源是 `portal/pom.xml`，不要在脚本、文档或
 `package.json` 里重复维护。
@@ -15,6 +17,8 @@ Web（Windows）承担。
 ## 能力
 
 - **浏览器游玩**：Linux 走 Selkies，Windows 走 Sunshine + Moonlight Web
+- **手机浏览器游玩（预发版）**：移动端布局，手机浏览器直接看串流；可选虚拟触控板（默认关闭）、
+  屏幕常亮，观看租约保证同一会话同一时刻只有一台设备在看
 - **资源隔离**：每游戏独立 wine prefix、Xvfb 显示、ALSA 子设备、音频链与端口
 - **断线不掉**：关闭浏览器不终止游戏会话，回来继续
 - **游戏库**：Hero 推荐、公司 / 汉化组 / 标签筛选、搜索、卡片快捷启停
