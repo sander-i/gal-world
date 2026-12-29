@@ -71,6 +71,37 @@ class SettingsServiceArtifactDefaultTest {
         verify(repo).save(any(Setting.class));
     }
 
+    @Test
+    void 镜像默认值来自配置并规整为前缀列表() {
+        SettingRepository repo = mock(SettingRepository.class);
+        when(repo.findAll()).thenReturn(List.of());
+
+        SettingsService s = service(repo);
+        s.setConfiguredArtifactMirrors("https://a.example/mirror/, https://b.example/mirror");
+
+        assertEquals(List.of("https://a.example/mirror", "https://b.example/mirror"),
+                s.artifactMirrors());
+    }
+
+    @Test
+    void 镜像配置置空表示不启用镜像() {
+        SettingRepository repo = mock(SettingRepository.class);
+        when(repo.findAll()).thenReturn(List.of());
+
+        SettingsService s = service(repo);
+        s.setConfiguredArtifactMirrors("");
+
+        assertEquals(List.of(), s.artifactMirrors());
+    }
+
+    @Test
+    void 未注入镜像配置时默认不启用镜像() {
+        SettingRepository repo = mock(SettingRepository.class);
+        when(repo.findAll()).thenReturn(List.of());
+
+        assertEquals(List.of(), service(repo).artifactMirrors());
+    }
+
     /** 语言服务：测试只关心消息模板，translate 原样返回键 */
     private static io.github.sander_i.i18n.I18nService i18n() {
         io.github.sander_i.i18n.I18nService s =

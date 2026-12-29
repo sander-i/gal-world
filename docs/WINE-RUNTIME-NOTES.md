@@ -12,7 +12,7 @@
 「Ctrl 快速跳过对话时游戏很卡」这个问题的排查过程推翻了几个想当然的假设，
 也确认了几个方向走不通。这些结论在代码和 git 历史里都看不出来，只能记在这里。
 
-测试环境：`p-hub-01`，Xeon E5-2650 v2 ×32，128 GB 内存，PERC H710 机械阵列（`sda rotational=1`），
+测试环境：测试机，Xeon E5-2650 v2 ×32，128 GB 内存，PERC H710 机械阵列（`sda rotational=1`），
 无 GPU（llvmpipe 软渲染），游戏 `tenshi-reboot`（天使☆纷扰 RE-BOOT!，雪绫 GPT 汉化 2.0）。
 
 ---

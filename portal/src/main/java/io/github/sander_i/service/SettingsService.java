@@ -122,7 +122,8 @@ public class SettingsService {
             Map.entry(KEY_LOCALIZATION_ENABLED, "true"),
             Map.entry(KEY_CANVAS_CALIBRATE_MODE, "auto"),
             Map.entry(KEY_ARTIFACT_NEXUS, "http://127.0.0.1:8081/repository/galworld-artifacts"),
-            Map.entry(KEY_ARTIFACT_MIRRORS, "https://gh-proxy.com,https://ghfast.top"),
+            // 默认留空：镜像前缀由 GALWORLD_ARTIFACT_MIRRORS / galworld.artifacts.mirrors 提供
+            Map.entry(KEY_ARTIFACT_MIRRORS, ""),
             // 默认留空：仓库地址随部署环境由 GALWORLD_REPO_URL / galworld.repo-url 提供，
             // 代码里不写死任何内网域名。
             Map.entry(KEY_REPO_URL, ""),
@@ -180,6 +181,14 @@ public class SettingsService {
     private String configuredNexusBase = "";
 
     /**
+     * 部署环境里配置的元件下载镜像前缀（GALWORLD_ARTIFACT_MIRRORS / galworld.artifacts.mirrors），
+     * 逗号分隔。它是 {@code artifactMirrors} 的默认值，设置里没有显式改动时生效；
+     * 显式置空表示不使用镜像，只走 Nexus。
+     */
+    @org.springframework.beans.factory.annotation.Value("${galworld.artifacts.mirrors:}")
+    private String configuredArtifactMirrors;
+
+    /**
      * 部署环境里配置的仓库地址（GALWORLD_REPO_URL / galworld.repo-url）。
      *
      * 与元件仓库地址同理：它是 {@code repoUrl} 的默认值，设置里没有显式改动时才生效，
@@ -216,6 +225,11 @@ public class SettingsService {
         this.configuredNexusBase = value == null ? "" : value;
     }
 
+    /** 测试用：替换配置的元件镜像默认值 */
+    void setConfiguredArtifactMirrors(String value) {
+        this.configuredArtifactMirrors = value;
+    }
+
     /** 测试用：替换配置的仓库地址 */
     void setConfiguredRepoUrl(String value) {
         this.configuredRepoUrl = value == null ? "" : value;
@@ -250,7 +264,26 @@ public class SettingsService {
                 && !configuredUpdateWebBase.isBlank()) {
             return configuredUpdateWebBase.trim().replaceAll("/+$", "");
         }
+        if (KEY_ARTIFACT_MIRRORS.equals(key) && configuredArtifactMirrors != null) {
+            return normalizeMirrors(configuredArtifactMirrors);
+        }
         return DEFAULTS.get(key);
+    }
+
+    /** 逗号/换行分隔的镜像前缀：去空白、去尾斜杠、丢空项 */
+    private static String normalizeMirrors(String raw) {
+        StringBuilder out = new StringBuilder();
+        for (String part : raw.split("[,\\n\\r]+")) {
+            String v = part.trim().replaceAll("/+$", "");
+            if (v.isEmpty()) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append(',');
+            }
+            out.append(v);
+        }
+        return out.toString();
     }
 
     /** 老库只有 rotationMode/rotationInterval：首次升级时复制成封面与 CG 两份规则 */

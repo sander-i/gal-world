@@ -249,7 +249,7 @@ galgame 90% 时间画面静止，paintover 直接决定观感，比 `video_crf` 
 `GameImportView.vue:31,81` 的 `framerate: '30'`、`Game.java:67` 的 `"30-30"`、
 `GameScanService.java:205` 读老 env 的兜底 `"30-30"`。五处原本三种写法，统一成 `"60,30-60"`。
 
-**实测（p-hub-01）**：Selkies cmdline `--framerate 60,30-60`；日志
+**实测（测试机）**：Selkies cmdline `--framerate 60,30-60`；日志
 `settings applied for 'primary': 1008x616, h264enc crf 8, 60 fps`；
 客户端侧 `window.framerate=60`、`window.fps=60`。
 
@@ -282,7 +282,7 @@ galgame 90% 时间画面静止，paintover 直接决定观感，比 `video_crf` 
 - 画质参数**不进 `restartRequired`**：下次开流时 `run-game.sh` 才读 `game.env`，
   不用重启会话（分辨率/启动程序才需要）。
 
-**实测（p-hub-01，`sugarstyle`）**：
+**实测（测试机，`sugarstyle`）**：
 
 | 验证 | 结果 |
 |---|---|
@@ -346,7 +346,7 @@ Wine 把窗口钳到 `SCREEN_H - 20`（`:496-499` 的告警），游戏原生 72
 **风险**：极低。带宽增加可忽略（约 0.06 Mbps）。`settings.py:317` 的
 `allowed` 列表含 192000，`value_range` 上限 510000。
 
-**实测（p-hub-01）**：cmdline 含 `--audio-bitrate 192000`；客户端
+**实测（测试机）**：cmdline 含 `--audio-bitrate 192000`；客户端
 `window.audio_bitrate = 192000`。
 
 **文件**：两份 `run-game.sh`
@@ -469,11 +469,11 @@ cd portal/frontend && npm run build
 cd .. && mvn -DskipTests package
 ```
 
-实测环境记录：目标机 `p-hub-01`（Xeon E5-2650 v2 ×32，128 GB，无 GPU，
+实测环境记录：目标机（Xeon E5-2650 v2 ×32，128 GB，无 GPU，
 llvmpipe 软渲染）。测试游戏至少覆盖一款 Kirikiri（`tenshi-reboot`）
 与一款非 Kirikiri，因为窗口行为差异大。
 
-### 阶段一、二实测结果（2026-11-20，目标机 `p-hub-01`）
+### 阶段一、二实测结果（2026-11-20，测试机）
 
 测试游戏：`tenshi-reboot`（Kirikiri）、`sugarstyle`（BGI）。
 
