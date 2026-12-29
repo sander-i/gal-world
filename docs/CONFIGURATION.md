@@ -136,7 +136,7 @@ POST /api/admin/i18n
 galworld:
   i18n:
     market-allow-private: true          # 全局放开地址检查
-    market-allow-hosts: packs.corp.lan  # 或：只认清单内的主机（非空时跳过地址检查）
+    market-allow-hosts: packs.example.com  # 或：只认清单内的主机（非空时跳过地址检查）
     market-timeout: 20s
 ```
 

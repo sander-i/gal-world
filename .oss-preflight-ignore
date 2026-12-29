@@ -5,5 +5,10 @@
 # --- 已人工复核（2026-11-15）---
 # update-portal.ps1 第 41 行：本机路径出现在 .EXAMPLE 帮助块内，是给用户的调用示例
 SEC-13 | deploy/win/update-portal.ps1 | .EXAMPLE 文档块中的示例路径，非真实环境
-# Deploy*Test.java：以临时目录字符串作为测试夹具输入，不指向任何真实部署环境
-SEC-13 | portal/src/test/** | 测试夹具路径，非真实部署环境
+# Deploy 命令 / 卸载测试：以临时目录字符串作为测试夹具输入，不指向任何真实部署环境
+SEC-13 | portal/src/test/java/io/github/sander_i/deploy/DeployCommandSafetyTest.java | 测试夹具路径，非真实部署环境
+SEC-13 | portal/src/test/java/io/github/sander_i/deploy/DeployUninstallTest.java | 测试夹具路径，非真实部署环境
+
+# --- 已人工复核（2026-12-29）---
+# LocaleMarketClientTest：私网地址是地址拒绝判定的测试输入，不指向任何真实主机
+SEC-14 | portal/src/test/java/io/github/sander_i/i18n/LocaleMarketClientTest.java | 私网地址判定测试夹具，非真实环境
