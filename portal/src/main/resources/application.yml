@@ -91,9 +91,8 @@ galworld:
     username: ${GALWORLD_ARTIFACT_USER:}
     password: ${GALWORLD_ARTIFACT_PASS:}
     timeout: 30s
-    mirrors:
-      - https://gh-proxy.com
-      - https://ghfast.top
+    # 镜像前缀链，逗号分隔；置空表示只用 Nexus
+    mirrors: ${GALWORLD_ARTIFACT_MIRRORS:https://gh-proxy.com,https://ghfast.top}
 
   # 一键部署执行引擎
   deploy:
@@ -101,7 +100,7 @@ galworld:
     token: ${GALWORLD_DEPLOY_TOKEN:}
     # 只接受这些网段的请求（CIDR）
     allowed-cidrs: ${GALWORLD_DEPLOY_CIDRS:127.0.0.1/32,192.168.0.0/16,10.0.0.0/8}
-    # 是否允许页面输入 sudo 密码（安全要求见内部部署文档）
+    # 是否允许页面输入 sudo 密码（安全要求见 SECURITY.md）
     allow-sudo-password: ${GALWORLD_DEPLOY_ALLOW_SUDO_PASSWORD:false}
 
   # 写接口保护：留空表示不校验（升级上来的实例行为不变）

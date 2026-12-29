@@ -24,6 +24,7 @@
 | `GALWORLD_UPDATE_WEB_BASE` | `https://gitee.com` | 更新源仓库网页根地址 |
 | `GALWORLD_UPDATE_TOKEN` | 空 | 私有仓库 / 镜像的只读令牌；Linux 更新器也可读 `~/.config/galworld-update.env` |
 | `GALWORLD_ARTIFACT_NEXUS` | 本机 Nexus | 一键部署元件下载源 |
+| `GALWORLD_ARTIFACT_MIRRORS` | `https://gh-proxy.com,https://ghfast.top` | 元件下载镜像前缀，逗号分隔；置空只走 Nexus |
 | `GALWORLD_ARTIFACT_USER` / `GALWORLD_ARTIFACT_PASS` | 空 | 元件仓库账号；留空匿名读取 |
 | `GALWORLD_ARTIFACT_CANDIDATES` | 空 | 元件仓库候选地址，逗号分隔 |
 
