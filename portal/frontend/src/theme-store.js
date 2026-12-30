@@ -43,7 +43,14 @@ export function initTheme(accountDefault, forced) {
 }
 
 const current = computed(() => resolveTheme(currentId.value, customThemes.value))
-const allThemes = computed(() => [...BUILTIN_THEMES, ...customThemes.value])
+// 浅色主题统一排前面，深色排后面（含自定义主题）；同组内保持原顺序
+const allThemes = computed(() => {
+  const all = [...BUILTIN_THEMES, ...customThemes.value]
+  return [
+    ...all.filter((t) => (t.base || 'dark') === 'light'),
+    ...all.filter((t) => (t.base || 'dark') !== 'light'),
+  ]
+})
 
 function loadCustom() {
   try {

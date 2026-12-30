@@ -101,7 +101,8 @@ public class SettingsService {
      * 也无法保证它在别的浏览器里存在。
      */
     private static final java.util.Set<String> THEMES =
-            java.util.Set.of("obsidian", "midnight", "sakura", "paper");
+            java.util.Set.of("obsidian", "midnight", "sakura", "paper",
+                    "celadon", "seasalt", "lilac", "peach");
 
     /** 元件地址校验：只接受 http(s) URL */
     private static final java.util.regex.Pattern URL_PATTERN =
@@ -694,7 +695,7 @@ public class SettingsService {
             if (KEY_DEFAULT_THEME.equals(key)) {
                 if (!THEMES.contains(value)) {
                     throw new IllegalArgumentException(
-                            I18n.t("defaultTheme 只能是 obsidian、midnight、sakura 或 paper"));
+                            I18n.t("defaultTheme 必须是内置主题之一"));
                 }
             }
             if (KEY_ARTIFACT_NEXUS.equals(key)) {

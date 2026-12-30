@@ -49,7 +49,7 @@
             '--text': '#2a2520'
           }
 
-          // 四个内置主题的骨架变量，取自 theme.js 的 BUILTIN_THEMES / deriveVars。
+          // 八个内置主题的骨架变量，取自 theme.js 的 BUILTIN_THEMES / deriveVars。
           // obsidian 的 vars 为空（沿用 styles.css :root 默认值），这里也留空。
           var builtin = {
             obsidian: { base: 'dark', vars: null },
@@ -71,7 +71,43 @@
               '--line-strong': 'color-mix(in srgb, #3a2d43 70%, #f4ecf4)',
               '--text': '#f4ecf4'
             } },
-            paper: { base: 'light', vars: d }
+            paper: { base: 'light', vars: d },
+            celadon: { base: 'light', vars: {
+              '--bg': '#e7eee9',
+              '--surface': '#f8fbf9',
+              '--surface-2': 'color-mix(in srgb, #f8fbf9 88%, #1f2a24)',
+              '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
+              '--line': '#c3d2c8',
+              '--line-strong': 'color-mix(in srgb, #c3d2c8 70%, #1f2a24)',
+              '--text': '#1f2a24'
+            } },
+            seasalt: { base: 'light', vars: {
+              '--bg': '#e6edf4',
+              '--surface': '#f8fbff',
+              '--surface-2': 'color-mix(in srgb, #f8fbff 88%, #1a2633)',
+              '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
+              '--line': '#c1d1e0',
+              '--line-strong': 'color-mix(in srgb, #c1d1e0 70%, #1a2633)',
+              '--text': '#1a2633'
+            } },
+            lilac: { base: 'light', vars: {
+              '--bg': '#eee9f3',
+              '--surface': '#fbf9ff',
+              '--surface-2': 'color-mix(in srgb, #fbf9ff 88%, #292235)',
+              '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
+              '--line': '#d1c6dd',
+              '--line-strong': 'color-mix(in srgb, #d1c6dd 70%, #292235)',
+              '--text': '#292235'
+            } },
+            peach: { base: 'light', vars: {
+              '--bg': '#f5e7e8',
+              '--surface': '#fffafb',
+              '--surface-2': 'color-mix(in srgb, #fffafb 88%, #332327)',
+              '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
+              '--line': '#e1c9ce',
+              '--line-strong': 'color-mix(in srgb, #e1c9ce 70%, #332327)',
+              '--text': '#332327'
+            } }
           }
 
           var meta = document.querySelector('meta[name="theme-color"]')

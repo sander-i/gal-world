@@ -11,7 +11,7 @@ import { api, getWriteToken, setWriteToken as persistWriteToken } from '../api'
 import { primeSettings } from '../feature-flags'
 import { confirmAction, notify } from '../feedback'
 import { isPhoneLayout } from '../mobile.js'
-import { BUILTIN_THEMES, themeName } from '../theme.js'
+import { BUILTIN_THEMES, DEFAULT_THEME_ID, themeName } from '../theme.js'
 import ThemePicker from '../components/ThemePicker.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 
@@ -243,7 +243,7 @@ function setDefaultMediaMode(mode) {
  */
 const defaultThemeOptions = computed(() =>
   BUILTIN_THEMES.map((th) => ({ id: th.id, label: themeName(th) })))
-const currentDefaultTheme = computed(() => settings.value?.defaultTheme || 'paper')
+const currentDefaultTheme = computed(() => settings.value?.defaultTheme || DEFAULT_THEME_ID)
 
 function setDefaultTheme(id) {
   save({ defaultTheme: id })

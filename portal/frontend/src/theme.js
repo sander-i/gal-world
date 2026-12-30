@@ -15,8 +15,86 @@ const BASE_VARS = {
 /** 站点默认主题：无本机选择时用它 */
 export const DEFAULT_THEME_ID = 'paper'
 
-/** 内置主题：深色三套 + 浅色一套。vars 为完整覆盖，保证与现有视觉一致 */
+/** 内置主题：浅色五套 + 深色三套，浅色排前面；默认 paper 也是浅色 */
 export const BUILTIN_THEMES = [
+  {
+    // 素纸：米白底 + 赭石强调。
+    // 原配色的问题：底 #f6f2ea 与表面 #fffdf8 差异太小，卡片边界几乎看不见；
+    // 强调色 #a0682c 在浅底上偏浑，主按钮不突出。
+    // 现在加深底色分层、边框更实、强调色更饱和。
+    id: 'paper', nameKey: '素纸', base: 'light', builtin: true,
+    vars: deriveVars({
+      bg: '#efe9dd',          // 底色加深一档，与白卡片形成对比
+      surface: '#fffcf5',     // 表面近白，卡片能看清边界
+      line: '#d8cdbb',        // 边框加深，轮廓清楚
+      text: '#2a2520',        // 正文深褐，比纯黑柔和
+      muted: '#6f6558',       // 次要文字，浅底上仍可读
+      accent: '#b06a1e',      // 赭石：比原 #a0682c 更饱和，主按钮跳出来
+      ok: '#3d7a48',          // 成功：深绿，浅底上对比够
+      warn: '#a85f18',        // 警告：橙褐
+      err: '#b03a3a',         // 错误：正红
+    }),
+  },
+  {
+    // 青瓷：冷调灰绿底 + 玉青强调。
+    id: 'celadon', nameKey: '青瓷', base: 'light', builtin: true,
+    vars: deriveVars({
+      bg: '#e7eee9',
+      surface: '#f8fbf9',
+      line: '#c3d2c8',
+      text: '#1f2a24',
+      muted: '#5c6f63',
+      accent: '#2f7a61',
+      ok: '#2e7d4f',
+      warn: '#93620f',
+      err: '#b03a48',
+    }),
+  },
+  {
+    // 海盐：冷调雾蓝底 + 靛蓝强调。
+    id: 'seasalt', nameKey: '海盐', base: 'light', builtin: true,
+    vars: deriveVars({
+      bg: '#e6edf4',
+      surface: '#f8fbff',
+      line: '#c1d1e0',
+      text: '#1a2633',
+      muted: '#566b7d',
+      accent: '#2a6da3',
+      ok: '#2e7d5b',
+      warn: '#946511',
+      err: '#b23a48',
+    }),
+  },
+  {
+    // 丁香：淡紫灰底 + 紫藤强调。
+    id: 'lilac', nameKey: '丁香', base: 'light', builtin: true,
+    vars: deriveVars({
+      bg: '#eee9f3',
+      surface: '#fbf9ff',
+      line: '#d1c6dd',
+      text: '#292235',
+      muted: '#665b75',
+      accent: '#6f4a9e',
+      ok: '#3a775c',
+      warn: '#946111',
+      err: '#b23a4c',
+    }),
+  },
+  {
+    // 桃夭：暖调粉底 + 莓红强调。
+    id: 'peach', nameKey: '桃夭', base: 'light', builtin: true,
+    vars: deriveVars({
+      bg: '#f5e7e8',
+      surface: '#fffafb',
+      line: '#e1c9ce',
+      text: '#332327',
+      muted: '#7a5f66',
+      accent: '#b0436a',
+      ok: '#3b7a55',
+      warn: '#9a6216',
+      err: '#a82f36',
+    }),
+  },
   {
     id: 'obsidian', nameKey: '黑曜石', base: 'dark', builtin: true,
     vars: {}, // 空表示使用 styles.css 的 :root 默认值
@@ -44,24 +122,6 @@ export const BUILTIN_THEMES = [
       ok: '#7fc9a0',          // 成功：偏青绿，与樱粉互补
       warn: '#e0a862',        // 警告：暖橙，与樱粉区分
       err: '#e05a6e',         // 错误：正红偏品红，明显区别于樱粉
-    }),
-  },
-  {
-    // 素纸：米白底 + 赭石强调。
-    // 原配色的问题：底 #f6f2ea 与表面 #fffdf8 差异太小，卡片边界几乎看不见；
-    // 强调色 #a0682c 在浅底上偏浑，主按钮不突出。
-    // 现在加深底色分层、边框更实、强调色更饱和。
-    id: 'paper', nameKey: '素纸', base: 'light', builtin: true,
-    vars: deriveVars({
-      bg: '#efe9dd',          // 底色加深一档，与白卡片形成对比
-      surface: '#fffcf5',     // 表面近白，卡片能看清边界
-      line: '#d8cdbb',        // 边框加深，轮廓清楚
-      text: '#2a2520',        // 正文深褐，比纯黑柔和
-      muted: '#6f6558',       // 次要文字，浅底上仍可读
-      accent: '#b06a1e',      // 赭石：比原 #a0682c 更饱和，主按钮跳出来
-      ok: '#3d7a48',          // 成功：深绿，浅底上对比够
-      warn: '#a85f18',        // 警告：橙褐
-      err: '#b03a3a',         // 错误：正红
     }),
   },
 ]

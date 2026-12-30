@@ -34,7 +34,8 @@ public class SpaFallbackController {
 
     /** 与 SettingsService 的主题白名单一致；这里是写 Cookie 前的最后一道校验 */
     private static final Set<String> THEMES =
-            Set.of("obsidian", "midnight", "sakura", "paper");
+            Set.of("obsidian", "midnight", "sakura", "paper",
+                    "celadon", "seasalt", "lilac", "peach");
 
     private final SettingsService settings;
 
