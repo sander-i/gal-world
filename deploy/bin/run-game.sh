@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 启动一个游戏的完整会话
+# MoeShelf - 启动一个游戏的完整会话
 # 用法: run-game.sh <game-id>
 #
 # 链路:
 #   Xvfb :<disp>          ← wine 渲染（软件渲染 llvmpipe）
-#   wine → ALSA hw:0,0,<slot> → snd-aloop → hw:0,1,<slot> → pulse source gal_<id>
+#   wine → ALSA hw:0,0,<slot> → snd-aloop → hw:0,1,<slot> → pulse source moeshelf_<id>
 #   pulse（外部常驻，由 pulse-setup.sh 管理）+ selkies（每游戏一个端口）
 #
 # 关键约束（实测得出，勿改）:
@@ -59,8 +59,17 @@ if ! id -nG | tr ' ' '\n' | grep -qx audio; then
   fi
 fi
 
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
-DIR="$GALROOT/games/$ID"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
+export MOESHELF_ROOT="$MOESHELFROOT"
+DIR="$MOESHELFROOT/games/$ID"
 ENVFILE="$DIR/game.env"
 
 [[ -r "$ENVFILE" ]] || { echo "missing $ENVFILE" >&2; exit 1; }
@@ -117,11 +126,11 @@ set -a; . "$ENVFILE"; set +a
 : "${WINE_HOME:=}"
 if [[ -n "$WINE_HOME" && -x "$WINE_HOME/bin/wine" ]]; then
   export PATH="$WINE_HOME/bin:$PATH"
-elif [[ -d "$GALROOT/.local/wine/bin" ]]; then
-  export PATH="$GALROOT/.local/wine/bin:$PATH"
+elif [[ -d "$MOESHELFROOT/.local/wine/bin" ]]; then
+  export PATH="$MOESHELFROOT/.local/wine/bin:$PATH"
 fi
 
-LOGFILE="$GALROOT/data/logs/$ID.log"
+LOGFILE="$MOESHELFROOT/data/logs/$ID.log"
 mkdir -p "$(dirname "$LOGFILE")"
 
 # ---- 日志轮转 ----
@@ -136,8 +145,8 @@ mkdir -p "$(dirname "$LOGFILE")"
 # 原地截断是安全的：`exec >>` 用的是 O_APPEND，内核每次写都会把偏移量移到新的
 # EOF，所以截断后不会出现空洞，也不会因为换 inode 而丢失后续输出
 # （换成 mv 新文件的方式，写入方还握着旧 inode，后续日志会全部丢）。
-LOG_MAX_MB="${GALWORLD_LOG_MAX_MB:-20}"
-LOG_KEEP_MB="${GALWORLD_LOG_KEEP_MB:-2}"
+LOG_MAX_MB="${MOESHELF_LOG_MAX_MB:-${GALWORLD_LOG_MAX_MB:-20}}"
+LOG_KEEP_MB="${MOESHELF_LOG_KEEP_MB:-${GALWORLD_LOG_KEEP_MB:-2}}"
 
 rotate_log() {
   [[ -f "$LOGFILE" ]] || return 0
@@ -174,11 +183,11 @@ PIDS+=($!)
 # 游戏随后在播放 BGM 时 sound.tjs(42) super.play() 抛异常并退出，
 # 日志里只剩 status=1/FAILURE（2026-11-14 game-6ea85b30 实测）。
 # 门户停止会话走 systemctl stop → SIGTERM → 本 trap，所以清理要放这里，
-# 不能只放在 stop-game.sh（那条路径只有命令行 galworld stop 才会走）。
+# 不能只放在 stop-game.sh（那条路径只有命令行 moeshelf stop 才会走）。
 release_audio() {
   command -v pactl >/dev/null 2>&1 || return 0
   pactl info >/dev/null 2>&1 || return 0
-  local src="gal_${ID}_in" snk="gal_${ID}" m
+  local src="moeshelf_${ID}_in" snk="moeshelf_${ID}" m
   pactl list short modules 2>/dev/null \
     | awk -v s="$src" -v k="$snk" '
         $0 ~ /module-loopback/ && $0 ~ ("source=" s) && $0 ~ ("sink=" k) {print $1}
@@ -193,13 +202,13 @@ release_audio() {
 # ---- 优雅关闭：先请游戏自己退出，让它把存档写盘 ----
 #
 # 门户停止会话走 systemctl stop → SIGTERM → 本脚本的 trap，不走 stop-game.sh
-# （那个只有命令行 galworld stop 会用）。所以优雅关闭必须放在这里。
+# （那个只有命令行 moeshelf stop 会用）。所以优雅关闭必须放在这里。
 # unit 配的是 KillMode=mixed + TimeoutStopSec=25：SIGTERM 只发给本脚本，
 # 我们等游戏退出后自己收尾；超过 25s systemd 才会整组 SIGKILL。
 #
 # 直接杀 wine 会丢掉未落盘的进度，所以先发 WM_DELETE_WINDOW，
 # 宽限期内每 3 秒重发（加载阶段会忽略关闭消息）。
-GRACE_SECONDS="${GALWORLD_STOP_GRACE_SECONDS:-15}"
+GRACE_SECONDS="${MOESHELF_STOP_GRACE_SECONDS:-${GALWORLD_STOP_GRACE_SECONDS:-15}}"
 
 # 向所有「像游戏窗口」的窗口发关闭请求（面积 > 100000，排除光标/隐藏窗口）
 request_game_close() {
@@ -283,7 +292,7 @@ export DISPLAY=":$DISPLAY_NUM"
 # 当成两个设备分别打开，第二次报 "Device or resource busy" (-16) → 无声音。
 # 不定义 pulse 也就不会加载 libasound 的 pulse 插件（32 位下会 Protocol error）。
 unset XDG_CONFIG_HOME_OVERRIDE
-ALSA_CONF="$GALROOT/data/alsa-$ID.conf"
+ALSA_CONF="$MOESHELFROOT/data/alsa-$ID.conf"
 cat > "$ALSA_CONF" <<EOF
 pcm.!default {
     type hw
@@ -313,7 +322,7 @@ case "$LANG" in
   *)
     loc_base="${LANG%%.*}"
     if ! locale -a 2>/dev/null | tr 'A-Z' 'a-z' | grep -qx "${loc_base,,}.utf8"; then
-      LOCROOT="${XDG_DATA_HOME:-$HOME/.local/share}/galworld/locale"
+      LOCROOT="${XDG_DATA_HOME:-$HOME/.local/share}/moeshelf/locale"
       if [[ ! -d "$LOCROOT/$loc_base.UTF-8" ]]; then
         mkdir -p "$LOCROOT"
         localedef -i "$loc_base" -f UTF-8 "$LOCROOT/$loc_base.UTF-8" >/dev/null 2>&1 || true
@@ -331,8 +340,8 @@ export PULSE_SERVER="${PULSE_SERVER:-unix:${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 # 所以只采集 hw:0,1,<slot>，绝不能碰 hw:0,0,<slot>。
 AUDIO_ARGS=()
 if pactl info >/dev/null 2>&1; then
-  SNK="gal_${ID}"
-  SRC="gal_${ID}_in"
+  SNK="moeshelf_${ID}"
+  SRC="moeshelf_${ID}_in"
 
   pactl list short sinks 2>/dev/null | grep -qw "$SNK" || \
     pactl load-module module-null-sink sink_name="$SNK" rate=44100 channels=2 >/dev/null 2>&1 || true
@@ -357,7 +366,7 @@ if pactl info >/dev/null 2>&1; then
       | tail -n +2 | while read -r m; do pactl unload-module "$m" 2>/dev/null || true; done
   fi
 
-  SOURCE="gal_${ID}.monitor"
+  SOURCE="moeshelf_${ID}.monitor"
   if pactl list short sources 2>/dev/null | grep -qw "$SOURCE"; then
     AUDIO_ARGS=(--audio-enabled --audio-device-name "$SOURCE")
   else
@@ -472,9 +481,9 @@ else
 fi
 
 # ---- 6. selkies ----
-SELKIES="$GALROOT/venv/bin/selkies"
-CERT="$GALROOT/data/certs/server.crt"
-KEY="$GALROOT/data/certs/server.key"
+SELKIES="$MOESHELFROOT/venv/bin/selkies"
+CERT="$MOESHELFROOT/data/certs/server.crt"
+KEY="$MOESHELFROOT/data/certs/server.key"
 
 # 4:4:4 开关拼成数组：空数组在 set -u 下展开要写成 ${A[@]+"${A[@]}"}，
 # 否则老 bash 会报 unbound variable（bash 4.4+ 才安全）。

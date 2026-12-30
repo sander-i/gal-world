@@ -150,7 +150,7 @@ class LocaleImporterTest {
         String xlf = """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
-                  <file source-language="zh-CN" target-language="ko" original="gal-world">
+                  <file source-language="zh-CN" target-language="ko" original="moeshelf">
                     <body>
                       <trans-unit id="1">
                         <source>设置</source>
@@ -205,7 +205,7 @@ class LocaleImporterTest {
                 <resources>
                   <string name="nav_library">게임 라이브러리</string>
                   <string name="error_not_found">게임이 없습니다: %1$s</string>
-                  <string name="do_not_translate" translatable="false">Gal World</string>
+                  <string name="do_not_translate" translatable="false">MoeShelf</string>
                   <string name="with_quote">It\\'s here</string>
                 </resources>
                 """;

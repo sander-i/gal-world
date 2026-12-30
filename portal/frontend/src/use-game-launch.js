@@ -117,7 +117,7 @@ export function useGameLaunch({ idOf = (g) => g.id ?? g.gameId, onError, onStart
         inflight = false
         if (done || !polls.has(id)) return
         if (st.state === 'FAILED' || st.crashed) {
-          fail(t('游戏启动失败，请到详情页查看日志。'))
+          fail(t('游戏进程已退出，请重试。'))
           return
         }
         // 会话在启动过程中自己退出了（游戏崩溃、缺文件秒退、被外部停掉）：
@@ -132,7 +132,9 @@ export function useGameLaunch({ idOf = (g) => g.id ?? g.gameId, onError, onStart
         if (verdict === 'fail') {
           fail(st.state === 'UNKNOWN'
             ? t('无法读取会话状态：门户可能在后台被更新过，请重启门户服务后重试。')
-            : t('游戏进程已退出，请到详情页查看日志。'))
+            // 详情页并没有日志区块（诊断只在游玩页的异常卡里），
+            // 旧文案「请到详情页查看日志」会把人引到一个不存在的地方。
+            : t('游戏进程已退出，请重试。'))
           return
         }
         if (step === 'start' && st.state === 'RUNNING') {

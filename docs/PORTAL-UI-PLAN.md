@@ -66,7 +66,7 @@ GET    /api/admin/image-variants
 POST   /api/admin/deploy/*      一键部署（沿用现有 DeployController 路径）
 ```
 
-**鉴权**：所有 `/api/admin/**` 复用 `DeploySecurity`（`X-GalWorld-Deploy-Token` + 来源网段）。前端在后台页面首次访问时要求输入令牌，存 `sessionStorage`（不是 `localStorage`——关浏览器即失效）。
+**鉴权**：所有 `/api/admin/**` 复用 `DeploySecurity`（`X-MoeShelf-Deploy-Token` + 来源网段）。前端在后台页面首次访问时要求输入令牌，存 `sessionStorage`（不是 `localStorage`——关浏览器即失效）。
 
 **兼容**：`/api/settings` 的 `all()` 仍返回全部键（`GameEditView` 读上传上限依赖它），但 `POST /api/settings` 增加白名单，拒绝运维类键（返回 400「该设置在后台管理中修改」）。这样旧前端不会静默改掉运维项。
 
@@ -141,7 +141,7 @@ components/settings/
 }]
 ```
 
-前端不排序、不去重、不补位。返回不足 10 条就少显示，不拿别的游戏凑数。返回空数组时首页显示一行「还没有游戏，运行 `galworld add` 注册」。
+前端不排序、不去重、不补位。返回不足 10 条就少显示，不拿别的游戏凑数。返回空数组时首页显示一行「还没有游戏，运行 `moeshelf add` 注册」。
 
 当前占位实现可复用 `HeroService` 的逻辑（最近游玩 > 时长最长 > 新加入），后续替换为自定义推荐算法时**只改后端一个类**，前端与接口契约不动。
 
@@ -159,7 +159,7 @@ components/settings/
 **E. 列表页：筛选 + 密度 + 无限滚动**
 
 - **筛选面板**：公司 / 标签两行，标签行默认折叠为「标签 ▾ (6)」；面板 `position: sticky; top: 0`，滚动时保持可见
-- **密度切换**：`data-density` 三档（标准 250px / 紧凑 168px / 列表横行），存 `localStorage['galworld.density']`
+- **密度切换**：`data-density` 三档（标准 250px / 紧凑 168px / 列表横行），存 `localStorage['moeshelf.density']`
 - **无限滚动**：每批 40 条，`IntersectionObserver` 监听底部哨兵（`rootMargin: 200px`）。到底显示「已经到底了」
 - **计数**：「共 N 款 · 已显示 M」
 
@@ -242,7 +242,7 @@ export const BUILTIN_THEMES = [
 - 固定色组（`--media-*` / `--lightbox-*`）不参与派生，始终沿用 `:root` 值
 - 实时预览：右侧一个卡片 + 按钮 + 输入的迷你样例
 - 导入 / 导出 JSON（一键复制，便于分享）
-- 存储：`localStorage['galworld.theme']`（纯前端偏好，不进后端设置——主题不影响其他用户）
+- 存储：`localStorage['moeshelf.theme']`（纯前端偏好，不进后端设置——主题不影响其他用户）
 - 删除内置主题：禁止；删除自定义主题：允许，但**正在使用的主题不能删除**，需先切换到其它主题
 
 **D. 首屏闪烁**
@@ -253,7 +253,7 @@ export const BUILTIN_THEMES = [
 <script>
   (function () {
     try {
-      var t = JSON.parse(localStorage.getItem('galworld.theme') || 'null')
+      var t = JSON.parse(localStorage.getItem('moeshelf.theme') || 'null')
       if (!t || !t.vars) return
       var s = document.documentElement.style
       for (var k in t.vars) s.setProperty(k, t.vars[k])
@@ -286,14 +286,14 @@ export const BUILTIN_THEMES = [
 | 4 | 列表页公司筛选、标签筛选在 30+ 项时会撑成多行 | 超出 8 项时改为「前 8 个 + 更多 ▾」弹出面板 | **已实施**（行内折叠；选中项在折叠区外时自动展开） |
 | 5 | 编辑页 936 行，三个媒体区（封面/图标/CG）逻辑重复 | 抽出 `MediaSection.vue`，三种类型传 `kind` 配置 | **已实施**（封面 + CG 抽出；图标单张、固定文件名，交互不同，未纳入） |
 | 6 | 无 `/api/settings` 写入审计 | 运维类键的每次修改写 `log.info`（谁、哪个键、旧值 → 新值；不含令牌与 sudo 密码） | **已实施**（`AdminSettingsController.audit`，值未变不记） |
-| 7 | 门户无任何登录；`/admin` 虽要令牌但 `/api/settings` 仍可被局域网任意改 | 若局域网不可信，给全部写接口加统一令牌中间件（配置项为空时保持现状，保证向后兼容） | **已实施**（`galworld.write.token`，默认空=不启用） |
+| 7 | 门户无任何登录；`/admin` 虽要令牌但 `/api/settings` 仍可被局域网任意改 | 若局域网不可信，给全部写接口加统一令牌中间件（配置项为空时保持现状，保证向后兼容） | **已实施**（`moeshelf.write.token`，默认空=不启用） |
 | 8 | 首页推荐位与「继续游玩」可能推荐同一款游戏（Hero 用的也是 HeroService） | 推荐接口增加 `exclude` 参数，前端把 Hero 的 `gameId` 传进去，避免重复占位 | **已实施** |
 
 ### #7 的落地细节
 
-- 配置项 `galworld.write.token`（环境变量 `GALWORLD_WRITE_TOKEN`），**留空时不校验**，升级上来的实例行为完全不变
+- 配置项 `moeshelf.write.token`（环境变量 `MOESHELF_WRITE_TOKEN`），**留空时不校验**，升级上来的实例行为完全不变
 - 拦截器只拦非 GET 的 `/api/**`；`/api/deploy/**` 与 `/api/admin/**` 自带部署令牌，跳过
-- 前端令牌存 `localStorage['galworld.writeToken']`（本机访问凭据），与后台管理用 `sessionStorage` 的部署令牌分开存
+- 前端令牌存 `localStorage['moeshelf.writeToken']`（本机访问凭据），与后台管理用 `sessionStorage` 的部署令牌分开存
 - 上传走 XHR，单独补了请求头
 - 配置启用后，403 时前端提示「该门户启用了写接口令牌，请在设置里填写」，而不是裸状态码
 

@@ -173,6 +173,35 @@ class SaveServiceTest {
     }
 
     @Test
+    void failedBatchInstallRollsBackEarlierDirectoriesAndPreservesSiblings() throws Exception {
+        Path source = Files.createDirectory(root.resolve("incoming"));
+        Files.writeString(Files.createDirectory(source.resolve("savedata")).resolve("global.sav"), "slot-2");
+        Files.writeString(Files.createDirectory(source.resolve("nested")).resolve("progress.sav"), "new");
+        Path game = root.resolve("games/g1");
+        Files.writeString(game.resolve("nested"), "unrelated file blocking the second directory");
+        var names = List.of("savedata", "nested/progress.sav");
+        Path incoming = root.resolve("incoming.tar.gz");
+        SaveFiles.capture(source, names, incoming);
+
+        assertThrows(java.io.IOException.class, () -> SaveFiles.install(game, names, incoming));
+        assertEquals("slot-1", Files.readString(game.resolve("savedata/global.sav")));
+        assertEquals("unrelated file blocking the second directory", Files.readString(game.resolve("nested")));
+    }
+
+    @Test
+    void unrelatedArchiveMembersNeverReplaceGameFiles() throws Exception {
+        Path foreign = Files.createDirectory(root.resolve("foreign"));
+        Files.writeString(foreign.resolve("game.env"), "wrong");
+        Path archive = saves.backupRoot("g1").resolve("foreign.tar.gz");
+        SaveFiles.capture(foreign, List.of("game.env"), archive);
+        Path env = Files.writeString(root.resolve("games/g1/game.env"), "registered");
+        assertThrows(java.io.IOException.class, () -> saves.restore("g1", "foreign.tar.gz"));
+        assertEquals("registered", Files.readString(env));
+        assertEquals("slot-1", Files.readString(root.resolve("games/g1/savedata/global.sav")));
+        assertEquals("", saves.currentArchive("g1"));
+    }
+
+    @Test
     void rejectsPathTraversalNames() {
         assertThrows(IllegalArgumentException.class,
                 () -> saves.delete("g1", "../escape.tar.gz"));

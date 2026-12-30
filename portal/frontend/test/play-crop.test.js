@@ -6,7 +6,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cropPlan, streamFitStyle, sameWindowRect, topGuardRect,
-  TOP_GUARD_PX, TOP_GUARD_CANVAS_PX, WINDOW_SAMPLE_DELAYS, WINDOW_STABLE_AFTER_MS }
+  TOP_GUARD_PX, TOP_GUARD_CANVAS_PX, WINDOW_SAMPLE_DELAYS, WINDOW_STABLE_AFTER_MS,
+  TOPBAR_VAR, DEFAULT_TOPBAR_PX, topbarHeight }
   from '../src/play-crop.js'
 
 /** 从生成的 CSS 里取某条规则的声明块 */
@@ -223,4 +224,36 @@ test('sameWindowRect 只有位置与宽高都相同才算稳定', () => {
   assert.equal(sameWindowRect(a, { ...a, x: 156 }), false)
   assert.equal(sameWindowRect(null, null), true)
   assert.equal(sameWindowRect(a, null), false)
+})
+
+// ---- 顶栏高度改由 CSS 变量提供（--play-topbar-h） ----
+
+test('TOPBAR_VAR 是约定的 CSS 变量名，兜底值与桌面顶栏原高度一致', () => {
+  assert.equal(TOPBAR_VAR, '--play-topbar-h')
+  assert.equal(DEFAULT_TOPBAR_PX, 44)
+})
+
+test('topbarHeight 从 CSSStyleDeclaration 读变量并解析成像素', () => {
+  const styles = { getPropertyValue: (name) => (name === TOPBAR_VAR ? '56px' : '') }
+  assert.equal(topbarHeight(styles), 56)
+  // 桌面值
+  assert.equal(topbarHeight({ getPropertyValue: () => ' 44px ' }), 44)
+})
+
+test('topbarHeight 读不到/非法值时回退兜底，不返回 NaN', () => {
+  assert.equal(topbarHeight({ getPropertyValue: () => '' }), DEFAULT_TOPBAR_PX)
+  assert.equal(topbarHeight({ getPropertyValue: () => 'auto' }), DEFAULT_TOPBAR_PX)
+  assert.equal(topbarHeight({ getPropertyValue: () => '0px' }), DEFAULT_TOPBAR_PX)
+  assert.equal(topbarHeight(null), DEFAULT_TOPBAR_PX)
+  assert.equal(topbarHeight({}), DEFAULT_TOPBAR_PX)
+  assert.equal(topbarHeight({ getPropertyValue: () => { throw new Error('x') } }), DEFAULT_TOPBAR_PX)
+  assert.equal(topbarHeight({ getPropertyValue: () => '40px' }, 30), 40)
+})
+
+test('topBar 省略时按 0 处理，不把 NaN 写进 CSS', () => {
+  const css = streamFitStyle(box, { width: 1280, height: 720 }, null)
+  assert.doesNotMatch(css, /NaN/)
+  const guard = topGuardRect(box, { width: 1280, height: 720 }, null)
+  assert.ok(Number.isFinite(guard.top))
+  assert.ok(Number.isFinite(guard.bottom))
 })

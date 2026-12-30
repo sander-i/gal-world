@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
-# Gal World - 游戏注册 CLI
+# MoeShelf - 游戏注册 CLI
 # 用法:
-#   galworld list
-#   galworld add <id> --name "显示名" --exe <绝对路径> [--width 1280] [--height 720] [--lang zh_CN.UTF-8]
-#   galworld remove <id>
-#   galworld start <id>
-#   galworld stop <id>
-#   galworld status [<id>]
-#   galworld slots            查看 loopback 通道占用
+#   moeshelf list
+#   moeshelf add <id> --name "显示名" --exe <绝对路径> [--width 1280] [--height 720] [--lang zh_CN.UTF-8]
+#   moeshelf remove <id>
+#   moeshelf start <id>
+#   moeshelf stop <id>
+#   moeshelf status [<id>]
+#   moeshelf slots            查看 loopback 通道占用
 
 set -euo pipefail
 
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
 BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GAMES="$GALROOT/games"
+GAMES="$MOESHELFROOT/games"
 
 mkdir -p "$GAMES"
 
@@ -65,7 +73,7 @@ cmd_list() {
     [[ -r "$env" ]] || continue
     ( set -a; . "$env"; set +a
       state="stopped"
-      if systemctl --user is-active --quiet "galworld-game@$GAME_ID.service"; then state="running"; fi
+      if systemctl --user is-active --quiet "moeshelf-game@$GAME_ID.service"; then state="running"; fi
       printf "%-14s %-24s %-8s %-6s %-6s %s\n" \
         "$GAME_ID" "$GAME_NAME" "$PORT" "$DISPLAY_NUM" "$LOOPBACK_SLOT" "$state"
     )
@@ -73,7 +81,7 @@ cmd_list() {
 }
 
 cmd_add() {
-  local id="${1:?usage: galworld add <id> --name N --exe P}"; shift
+  local id="${1:?usage: moeshelf add <id> --name N --exe P}"; shift
   local name="" exe="" width=1280 height=720 lang=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -127,7 +135,7 @@ EOF
 }
 
 cmd_remove() {
-  local id="${1:?usage: galworld remove <id>}"
+  local id="${1:?usage: moeshelf remove <id>}"
   local dir="$GAMES/$id"
   [[ -d "$dir" ]] || { echo "no such game: $id" >&2; exit 1; }
   "$BIN/stop-game.sh" "$id" 2>/dev/null || true
@@ -136,13 +144,13 @@ cmd_remove() {
 }
 
 cmd_start() {
-  local id="${1:?usage: galworld start <id>}"
-  systemctl --user start "galworld-game@$id.service"
+  local id="${1:?usage: moeshelf start <id>}"
+  systemctl --user start "moeshelf-game@$id.service"
 }
 
 cmd_stop() {
-  local id="${1:?usage: galworld stop <id>}"
-  systemctl --user stop "galworld-game@$id.service"
+  local id="${1:?usage: moeshelf stop <id>}"
+  systemctl --user stop "moeshelf-game@$id.service"
 }
 
 cmd_status() {
@@ -154,7 +162,7 @@ cmd_status() {
       echo "port      : $PORT"
       echo "slot      : $LOOPBACK_SLOT"
       echo "wineprefix: $WINEPREFIX"
-      if systemctl --user is-active --quiet "galworld-game@$GAME_ID.service"; then echo "state     : running"
+      if systemctl --user is-active --quiet "moeshelf-game@$GAME_ID.service"; then echo "state     : running"
       else echo "state     : stopped"; fi
       ss -lnt 2>/dev/null | grep ":$PORT " || echo "port      : not listening"
     )

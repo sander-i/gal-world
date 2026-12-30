@@ -8,8 +8,8 @@
 
 门户里出现一款新游戏，目前只有一条路：
 
-1. 用 scp/sftp 把游戏文件传到 `~/galworld/games/<id>/`。
-2. SSH 登录服务器，执行 `~/galworld/bin/galworld add <id> --name ... --exe ...`。
+1. 用 scp/sftp 把游戏文件传到 `~/moeshelf/games/<id>/`。
+2. SSH 登录服务器，执行 `~/moeshelf/bin/moeshelf add <id> --name ... --exe ...`。
 3. 手工执行 `WINEPREFIX=... wineboot -u` 初始化前缀。
 4. 手工拷贝中文字体到 `drive_c/windows/Fonts/`。
 5. 在门户点启动，验证画面与声音。
@@ -23,7 +23,7 @@
 **目标**
 
 1. 游戏库页面提供「＋ 接入游戏」入口，进入独立的接入向导。
-2. 自动发现 `~/galworld/games/` 下尚未注册的目录，列为候选。
+2. 自动发现 `~/moeshelf/games/` 下尚未注册的目录，列为候选。
 3. 向导内完成：选目录 → 选 exe / 填名称与分辨率 → 自动分配显示号、端口、回环通道 → 写 `game.env` → 初始化 wine 前缀 → 装中文字体 → 首次启动 → 健康验证。
 4. 执行过程分步、实时回传日志（SSE），失败可重试，可回滚注册。
 5. 不破坏现有扫描、启动、串流、心跳与媒体逻辑。
@@ -32,7 +32,7 @@
 
 - 不做浏览器上传压缩包（本期只接入已存在于服务器上的目录）。
 - 不做游戏元数据自动抓取（SearchGal 仍为后续项）。
-- 不改 `galworld` CLI；Windows 部署形态不支持本流程（返回明确提示）。
+- 不改 `moeshelf` CLI；Windows 部署形态不支持本流程（返回明确提示）。
 - 不做批量接入，一次一个。
 
 ## 3. 现状事实（实现依据）
@@ -41,12 +41,12 @@
 |---|---|
 | 扫描器只认 `games/<id>/game.env`；无 env 的目录被忽略 | `GameScanService.syncAll()` |
 | `writeEnv(Game)` 可把 DB 里的游戏写回 `game.env` | `GameScanService.writeEnv()` |
-| 显示号/端口/槽位规则：display 从 2 起的最小空闲，`port = 9000 + display`，slot 从 0 起最小空闲 | `deploy/bin/galworld` 的 `next_free_display` / `next_free_slot` |
-| 启动走 `systemctl --user start galworld-game@<id>.service` | `SessionService.start()` |
+| 显示号/端口/槽位规则：display 从 2 起的最小空闲，`port = 9000 + display`，slot 从 0 起最小空闲 | `deploy/bin/moeshelf` 的 `next_free_display` / `next_free_slot` |
+| 启动走 `systemctl --user start moeshelf-game@<id>.service` | `SessionService.start()` |
 | 会话状态与端口就绪探测 | `SessionService.status()` + `SessionController` 的 `streamReady` 判定 |
 | 步骤 + SSE + 取消的现成范式 | `DeployRun`、`DeployService`、`DeployController` |
 | 前端 SSE 用 fetch + 自定义头（EventSource 不支持头） | `api.js` 部署日志流 |
-| 写接口令牌（可选启用） | `WriteSecurity`，头 `X-GalWorld-Write-Token` |
+| 写接口令牌（可选启用） | `WriteSecurity`，头 `X-MoeShelf-Write-Token` |
 
 ## 4. 交互设计
 
@@ -66,7 +66,7 @@
 
 **第一步：选择目录**
 
-- 顶部说明：「把游戏解压到服务器 `~/galworld/games/<目录名>/` 后点刷新」。
+- 顶部说明：「把游戏解压到服务器 `~/moeshelf/games/<目录名>/` 后点刷新」。
 - 卡片列表，每项显示：目录名（即游戏 id）、体积、最后修改时间、找到的 exe 数量。
 - 「刷新」按钮重新拉取候选。
 - 空态：给出 scp 示例一行；无候选时仍可看说明。
@@ -105,9 +105,9 @@
 
 ```json
 {
-  "gamesDir": "~/galworld/games",
+  "gamesDir": "~/moeshelf/games",
   "supported": true,
-  "warnings": ["permission-denied: ~/galworld/games/locked"],
+  "warnings": ["permission-denied: ~/moeshelf/games/locked"],
   "candidates": [
     {
       "id": "sample-game",
@@ -189,7 +189,7 @@ SSE，`text/event-stream`：
 
 ```
 event: log
-data: {"line":"WINEPREFIX=~/galworld/games/sample-game/wineprefix"}
+data: {"line":"WINEPREFIX=~/moeshelf/games/sample-game/wineprefix"}
 
 event: step
 data: {"id":"wineboot","state":"RUNNING","title":"初始化 Wine 前缀"}
@@ -266,7 +266,7 @@ run 状态直接复用 `DeployRun`（`deploy` 包内的通用容器：id、日�
 | `launch` | `sessions.start(id, port)` | FAILED |
 | `verify` | 轮询 `sessions.status()` 每 2s，最长 120s：状态 `RUNNING` 且端口就绪（复用 `SessionController` 的 `streamReady` 判定） | 超时 FAILED，提示看诊断 |
 
-字体路径可通过 `galworld.import.font` 覆盖，默认 `wqy-microhei.ttc`。
+字体路径可通过 `moeshelf.import.font` 覆盖，默认 `wqy-microhei.ttc`。
 
 执行在线程池中串行（单线程执行器），`DeployRun` 的 `process` 字段用于取消时 kill。
 

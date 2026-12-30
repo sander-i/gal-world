@@ -1,4 +1,4 @@
-# Gal World
+# MoeShelf
 
 English | [简体中文](README.zh-CN.md)
 
@@ -14,6 +14,9 @@ commercial product; self-hosting, issues and PRs are welcome, but no out-of-the-
 
 ## Features
 
+- **Optional sign-in on Linux** — administrators create accounts for one shared library.
+  Portal verifies signed sessions locally and manages a separate loopback-only auth JVM.
+  An uninstalled or disabled module runs no process. Windows support is pending.
 - **Browser play** — Selkies on Linux, Sunshine + Moonlight Web on Windows
 - **Isolated games** — per-game wine prefix, Xvfb display, ALSA subdevice, audio chain and port
 - **Sessions survive disconnects** — closing the browser does not stop the game
@@ -56,19 +59,21 @@ Sample data only; screenshots contain no game assets.
 # Build the frontend and the single jar
 cd portal/frontend && npm ci && npm run build
 cd .. && mvn -DskipTests package
-# Artifact: portal/target/gal-world-portal-<version>.jar
+# Artifact: portal/target/moeshelf-portal-<version>.jar
 
 # Linux: bootstrap base environment, then open https://<host>:8088/
 ./deploy.sh
 
 # Windows (Administrator PowerShell)
-.\deploy\win\install.ps1 -Jar ..\portal\target\gal-world-portal-<version>.jar
+.\deploy\win\install.ps1 -Jar ..\portal\target\moeshelf-portal-<version>.jar
 ```
 
 HTTPS is required: the play page embeds a WebCodecs-based stream that needs a secure context.
 
-Development: backend `GALWORLD_PORTAL_PORT=8080 mvn spring-boot:run` under `portal/`; frontend
-`npm run dev` under `portal/frontend/` on `:5173`. Tests: `mvn test`, `npm test && npm run check:theme`.
+Development: backend `MOESHELF_PORTAL_PORT=8080 mvn spring-boot:run` under `portal/`; frontend
+`npm run dev` under `portal/frontend/` on `:5173`. Run `mvn test` in both `portal/` and `auth/`, then
+`npm test && npm run check:theme` in `portal/frontend/`. The release script passes the Portal version
+to the independent `auth/pom.xml` via `-Drevision` and publishes both jars.
 
 ## Usage
 
@@ -78,6 +83,22 @@ Development: backend `GALWORLD_PORTAL_PORT=8080 mvn spring-boot:run` under `port
 4. Import a game under **Games → Import** (upload an archive or folder, or pick a server directory).
 5. Start it from the library card and play it on `/play/<id>`.
 
+On Linux, unlock **Admin → Sign-in module** with the deployment token, then install and enable
+the module. The first visit opens administrator setup. Once an account exists, the page shows
+only the sign-in form. Administrators create other accounts under **Admin → User management**.
+The initial administrator cannot be disabled or deleted. Accounts share the library, while
+preferences, game progress and save backups are private to each account. The first launch of
+each game creates a personal save from its original import snapshot or starts with empty progress.
+Only one account can run a given game at a time. Configure nonstandard save paths before play.
+Uninstalling keeps accounts and saves by default.
+
+For offline installation, run `bash deploy/release.sh --auth-only`. Place the resulting
+`auth/target/moeshelf-auth-<version>.tar.gz` at `$MOESHELF_ROOT/lib/auth/` (or extract it there),
+or enter the absolute path of an archive on the server in the panel; the portal verifies it before
+moving it into that directory. Installed modules can be replaced with **Overwrite install**, and
+**Refresh status** reloads state and probes the running module. See
+[configuration](docs/CONFIGURATION.md) for verification and recovery.
+
 Commands: `./deploy.sh --skip-deps` (setup only), `./uninstall.sh --dry-run` (preview removal),
 `GITEE_TOKEN=<token> bash deploy/release.sh` (publish a release).
 
@@ -85,6 +106,7 @@ Commands: `./deploy.sh --skip-deps` (setup only), `./uninstall.sh --dry-run` (pr
 
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — environment variables and credentials files
 - [`docs/OPERATIONS.md`](docs/OPERATIONS.md) — deployment details, uninstall, update, recovery, limits
+- [`docs/CONTAINER.md`](docs/CONTAINER.md) — container deployment (Dockerfile, compose, container runtime steps)
 - [`docs/PORTAL.md`](docs/PORTAL.md) — routes, playtime, canvas calibration, media
 - [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) — environment probing, Linux / Windows setup
 - [`docs/JDK-DRIFT.md`](docs/JDK-DRIFT.md) — why an online JDK upgrade breaks the portal, and the

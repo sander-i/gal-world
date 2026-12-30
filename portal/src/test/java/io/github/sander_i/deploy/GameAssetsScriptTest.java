@@ -31,7 +31,7 @@ class GameAssetsScriptTest {
     @TempDir
     Path root;
 
-    /** 从 jar 资产里取出脚本，模拟部署后的 ~/galworld/bin */
+    /** 从 jar 资产里取出脚本，模拟部署后的 ~/moeshelf/bin */
     private Path installScript() throws IOException {
         Path bin = root.resolve("bin");
         Files.createDirectories(bin);
@@ -177,7 +177,7 @@ class GameAssetsScriptTest {
         List<String> shared = List.of(
                 "run-game.sh", "stop-game.sh", "wine-fonts.sh", "game-assets.sh",
                 "build-wow64-wine.sh", "pulse-daemon.sh", "pulse-setup.sh",
-                "updater.sh", "backup.sh", "galworld", "gen-stream-cert.sh");
+                "updater.sh", "backup.sh", "moeshelf", "gen-stream-cert.sh");
         for (String name : shared) {
             Path repoCopy = Path.of("../deploy/bin", name);
             Path jarCopy = Path.of("src/main/resources/deploy/linux/bin", name);

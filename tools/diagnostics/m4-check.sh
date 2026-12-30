@@ -11,13 +11,13 @@ bad(){ echo "  [FAIL] $1"; FAIL=$((FAIL+1)); }
 C(){ curl -sk --max-time 15 "$@"; }
 
 echo "== 服务"
-for s in galworld-pulse galworld-portal; do
+for s in moeshelf-pulse moeshelf-portal; do
   [ "$(systemctl --user is-active $s.service 2>/dev/null)" = active ] && ok "$s active" || bad "$s"
 done
 
 echo "== 门户基础"
 [ "$(C -o /dev/null -w '%{http_code}' https://127.0.0.1:8088/api/health)" = 200 ] && ok "health 200" || bad "health"
-C https://127.0.0.1:8088/ | grep -q 'Gal World' && ok "首页可渲染" || bad "首页"
+C https://127.0.0.1:8088/ | grep -q 'MoeShelf' && ok "首页可渲染" || bad "首页"
 [ "$(C -o /dev/null -w '%{http_code}' https://127.0.0.1:8088/settings)" = 200 ] && ok "设置页路由" || bad "设置页路由"
 
 echo "== M4-1 切换模式"
@@ -56,8 +56,8 @@ echo "== Hero"
 [ "$(C -o /dev/null -w '%{http_code}' https://127.0.0.1:8088/api/hero)" = 200 ] && ok "hero 200" || bad "hero"
 
 echo "== 备份脚本"
-bash -n ~/galworld/bin/backup.sh && ok "backup.sh 语法" || bad "backup.sh 语法"
-grep -q 'portal-export' ~/galworld/bin/backup.sh && ok "backup 含门户导出" || bad "backup 缺门户导出"
+bash -n ~/moeshelf/bin/backup.sh && ok "backup.sh 语法" || bad "backup.sh 语法"
+grep -q 'portal-export' ~/moeshelf/bin/backup.sh && ok "backup 含门户导出" || bad "backup 缺门户导出"
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

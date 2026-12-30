@@ -26,7 +26,7 @@ class DeployAssetsTest {
 
     @Test
     void installsPulseScriptsAndUnit() throws Exception {
-        System.setProperty("galworld.deploy.unit-dir", units.toString());
+        System.setProperty("moeshelf.deploy.unit-dir", units.toString());
         try {
             DeployAssets assets = new DeployAssets(new PathConfig(root.toString()));
             int n = assets.install("install-pulse-scripts");
@@ -38,15 +38,15 @@ class DeployAssetsTest {
             }
             String daemon = Files.readString(root.resolve("bin/pulse-daemon.sh"));
             assertTrue(daemon.startsWith("#!/usr/bin/env bash"), "脚本 shebang 不对");
-            assertTrue(Files.isRegularFile(units.resolve("galworld-pulse.service")));
+            assertTrue(Files.isRegularFile(units.resolve("moeshelf-pulse.service")));
         } finally {
-            System.clearProperty("galworld.deploy.unit-dir");
+            System.clearProperty("moeshelf.deploy.unit-dir");
         }
     }
 
     @Test
     void installsGameScriptsAndUnit() throws Exception {
-        System.setProperty("galworld.deploy.unit-dir", units.toString());
+        System.setProperty("moeshelf.deploy.unit-dir", units.toString());
         try {
             DeployAssets assets = new DeployAssets(new PathConfig(root.toString()));
             assertEquals(6, assets.install("install-game-units"));
@@ -58,9 +58,9 @@ class DeployAssetsTest {
             assertTrue(Files.isRegularFile(root.resolve("bin/game-assets.sh")));
             // wow64 wine 的构建脚本：一键部署的「构建 wow64 Wine」步骤要用
             assertTrue(Files.isRegularFile(root.resolve("bin/build-wow64-wine.sh")));
-            assertTrue(Files.isRegularFile(units.resolve("galworld-game@.service")));
+            assertTrue(Files.isRegularFile(units.resolve("moeshelf-game@.service")));
         } finally {
-            System.clearProperty("galworld.deploy.unit-dir");
+            System.clearProperty("moeshelf.deploy.unit-dir");
         }
     }
 
@@ -71,7 +71,7 @@ class DeployAssetsTest {
         // 缺 updater.sh 时「检查更新」会抛“更新器不存在”，其余三个同理
         assertTrue(Files.isRegularFile(root.resolve("bin/updater.sh")));
         assertTrue(Files.isRegularFile(root.resolve("bin/backup.sh")));
-        assertTrue(Files.isRegularFile(root.resolve("bin/galworld")));
+        assertTrue(Files.isRegularFile(root.resolve("bin/moeshelf")));
         assertTrue(Files.isRegularFile(root.resolve("bin/gen-stream-cert.sh")));
     }
 

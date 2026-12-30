@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World - Windows 侧一键部署脚本
+  MoeShelf - Windows 侧一键部署脚本
 
 .DESCRIPTION
   完成门户在本机的落地：目录、证书、防火墙、开机自启，并检查 Sunshine 是否就绪。
@@ -10,10 +10,10 @@
   需要以管理员身份运行（创建证书、防火墙规则、计划任务）。
 
 .EXAMPLE
-  .\install.ps1 -Jar ..\..\portal\target\gal-world-portal-<version>.jar
+  .\install.ps1 -Jar ..\..\portal\target\moeshelf-portal-<version>.jar
 
 .EXAMPLE
-  .\install.ps1 -Root D:\galworld -Port 8088 -SkipSunshine
+  .\install.ps1 -Root D:\moeshelf -Port 8088 -SkipSunshine
 #>
 
 # SPDX-License-Identifier: MIT
@@ -21,7 +21,7 @@
 
 [CmdletBinding()]
 param(
-  [string]$Root = (Join-Path $env:USERPROFILE 'galworld'),
+  [string]$Root = (Join-Path $env:USERPROFILE 'moeshelf'),
   [string]$Jar,
   [int]$Port = 8088,
   # Moonlight Web 的端口；写进 game.env 的 PORT 字段
@@ -46,6 +46,35 @@ if (-not (Test-Admin)) {
   throw '请以管理员身份运行：右键 PowerShell → 以管理员身份运行，再执行本脚本'
 }
 
+# 旧版安装迁移：旧任务/防火墙、~/galworld、gal-world-portal.jar、gal-world.mv.db、galworld.p12
+$rootExplicit = $PSBoundParameters.ContainsKey('Root')
+if (-not $rootExplicit) {
+  if ($env:MOESHELF_ROOT) { $Root = $env:MOESHELF_ROOT }
+  elseif ($env:GALWORLD_ROOT) { $Root = $env:GALWORLD_ROOT }
+  else { $Root = (Join-Path $env:USERPROFILE 'moeshelf') }
+}
+$Root = [System.IO.Path]::GetFullPath($Root)
+$freshRoot = [System.IO.Path]::GetFullPath((Join-Path $env:USERPROFILE 'moeshelf'))
+$legacyDefaultRoot = [System.IO.Path]::GetFullPath((Join-Path $env:USERPROFILE 'galworld'))
+$legacyMoved = $null
+
+$oldTask = Get-ScheduledTask -TaskName 'GalWorldPortal' -ErrorAction SilentlyContinue
+if ($oldTask) {
+  Stop-ScheduledTask -TaskName 'GalWorldPortal' -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName 'GalWorldPortal' -Confirm:$false -ErrorAction SilentlyContinue
+  Write-Host '已停止并移除旧计划任务 GalWorldPortal'
+}
+if (-not $SkipFirewall) {
+  Get-NetFirewallRule -DisplayName "Gal World Portal $Port" -ErrorAction SilentlyContinue |
+    Remove-NetFirewallRule -ErrorAction SilentlyContinue
+}
+if ($Root -eq $freshRoot -and -not (Test-Path -LiteralPath $Root) -and
+    (Test-Path -LiteralPath $legacyDefaultRoot)) {
+  Move-Item -LiteralPath $legacyDefaultRoot -Destination $Root
+  $legacyMoved = $legacyDefaultRoot
+  Write-Host "已迁移根目录: $legacyDefaultRoot -> $Root"
+}
+
 Write-Step "创建目录"
 $dirs = @(
   $Root,
@@ -61,8 +90,44 @@ foreach ($d in $dirs) {
 }
 Write-Host "根目录: $Root"
 
+if ($legacyMoved) {
+  Get-ChildItem -LiteralPath (Join-Path $Root 'games') -Filter 'game.env' -Recurse -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      $text = [System.IO.File]::ReadAllText($_.FullName)
+      $oldWin = $legacyMoved.TrimEnd('\')
+      $newWin = $Root.TrimEnd('\')
+      $updated = [regex]::Replace($text, [regex]::Escape($oldWin), { param($m) $newWin })
+      $updated = [regex]::Replace($updated, [regex]::Escape($oldWin.Replace('\', '/')), { param($m) $newWin.Replace('\', '/') })
+      if ($updated -ne $text) {
+        [System.IO.File]::WriteAllText($_.FullName, $updated, (New-Object System.Text.UTF8Encoding($false)))
+      }
+    }
+}
+
+# 旧文件名原地迁移，目标已存在时保留新文件
+$legacyJar = Join-Path $Root 'lib\gal-world-portal.jar'
+$targetJar = Join-Path $Root 'lib\moeshelf-portal.jar'
+if (-not (Test-Path -LiteralPath $targetJar) -and (Test-Path -LiteralPath $legacyJar)) {
+  Move-Item -LiteralPath $legacyJar -Destination $targetJar
+  Write-Host "已迁移 jar: gal-world-portal.jar -> moeshelf-portal.jar"
+}
+$portalDir = Join-Path $Root 'data\portal'
+foreach ($suffix in '.mv.db', '.trace.db', '.lock.db') {
+  $oldDb = Join-Path $portalDir "gal-world$suffix"
+  $newDb = Join-Path $portalDir "moeshelf$suffix"
+  if ((Test-Path -LiteralPath $oldDb) -and -not (Test-Path -LiteralPath $newDb)) {
+    Move-Item -LiteralPath $oldDb -Destination $newDb
+    Write-Host "已迁移数据库: gal-world$suffix -> moeshelf$suffix"
+  }
+}
+$legacyP12 = Join-Path $Root 'data\certs\galworld.p12'
+$p12 = Join-Path $Root 'data\certs\moeshelf.p12'
+if ((Test-Path -LiteralPath $legacyP12) -and -not (Test-Path -LiteralPath $p12)) {
+  Move-Item -LiteralPath $legacyP12 -Destination $p12
+  Write-Host "已迁移证书: galworld.p12 -> moeshelf.p12"
+}
+
 Write-Step "安装门户 jar"
-$targetJar = Join-Path $Root 'lib\gal-world-portal.jar'
 if ($Jar) {
   if (-not (Test-Path -LiteralPath $Jar)) { throw "找不到 jar：$Jar" }
   Copy-Item -LiteralPath $Jar -Destination $targetJar -Force
@@ -74,7 +139,6 @@ if ($Jar) {
 }
 
 Write-Step "生成自签名证书（Portal HTTPS）"
-$p12 = Join-Path $Root 'data\certs\galworld.p12'
 if (Test-Path -LiteralPath $p12) {
   Write-Host "证书已存在，跳过: $p12"
 } else {
@@ -95,14 +159,14 @@ if (Test-Path -LiteralPath $p12) {
   $bytes = $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, 'changeit')
   [System.IO.File]::WriteAllBytes($p12, $bytes)
   $rsa.Dispose()
-  Write-Host "已生成: $p12（口令 changeit，可用 GALWORLD_KEYSTORE_PASSWORD 覆盖）"
+  Write-Host "已生成: $p12（口令 changeit，可用 MOESHELF_KEYSTORE_PASSWORD 覆盖）"
 }
 
 Write-Step "配置防火墙"
 if ($SkipFirewall) {
   Write-Host '已跳过（-SkipFirewall）'
 } else {
-  $portalRule = "Gal World Portal $Port"
+  $portalRule = "MoeShelf Portal $Port"
   if (-not (Get-NetFirewallRule -DisplayName $portalRule -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -DisplayName $portalRule -Direction Inbound -Action Allow `
       -Protocol TCP -LocalPort $Port | Out-Null
@@ -172,6 +236,26 @@ if (-not $javaExe) {
   if (Test-Java17 $onPath) { $javaExe = $onPath }
 }
 
+# 旧证书 alias 是 galworld，新配置默认 moeshelf；找到 JDK 后用 keytool 原地改名
+if ($javaExe -and (Test-Path -LiteralPath $p12)) {
+  $keytool = Join-Path (Split-Path -Parent $javaExe) 'keytool.exe'
+  if (Test-Path -LiteralPath $keytool) {
+    $certPass = if ($env:MOESHELF_KEYSTORE_PASSWORD) { $env:MOESHELF_KEYSTORE_PASSWORD }
+      elseif ($env:GALWORLD_KEYSTORE_PASSWORD) { $env:GALWORLD_KEYSTORE_PASSWORD }
+      else { 'changeit' }
+    try {
+      $listOut = (& $keytool -list -keystore $p12 -storepass $certPass 2>$null | Out-String)
+      if (($listOut -match '(?m)^galworld,') -and -not ($listOut -match '(?m)^moeshelf,')) {
+        & $keytool -changealias -keystore $p12 -storepass $certPass `
+          -alias galworld -destalias moeshelf 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { Write-Host '已迁移证书 alias: galworld -> moeshelf' }
+      }
+    } catch {
+      Write-Warning "证书 alias 迁移失败，可用 keytool -changealias 手动处理：$($_.Exception.Message)"
+    }
+  }
+}
+
 if (-not $javaExe) {
   Write-Warning '找不到 JDK 17+，跳过自启注册。安装 JDK 17 后用 -JavaExe 指定路径重跑本脚本。'
 } else {
@@ -181,9 +265,9 @@ if (-not $javaExe) {
   $trigger = New-ScheduledTaskTrigger -AtLogOn
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-  Register-ScheduledTask -TaskName 'GalWorldPortal' -Action $action -Trigger $trigger `
-    -Settings $settings -Description 'Gal World 门户' -Force | Out-Null
-  Write-Host "已注册计划任务 GalWorldPortal（登录后启动 $javaExe -jar $targetJar）"
+  Register-ScheduledTask -TaskName 'MoeShelfPortal' -Action $action -Trigger $trigger `
+    -Settings $settings -Description 'MoeShelf 门户' -Force | Out-Null
+  Write-Host "已注册计划任务 MoeShelfPortal（登录后启动 $javaExe -jar $targetJar）"
 }
 
 Write-Step "检查 Sunshine"

@@ -17,17 +17,26 @@
     </transition>
   </router-view>
   <RouteProgress />
-  <ClosingBanner />
+  <ClosingBanner v-if="route.name !== 'login' && (!auth.enforcing || auth.user)" />
   <MaintenanceOverlay />
+  <!-- 底部导航在手机形态出现（窄屏或横屏手机）；游玩页是全屏画布，底栏会盖住画面且无处可去，跳过 -->
+  <MobileTabBar v-if="isPhoneLayout && route.name !== 'play' && route.name !== 'login' && (!auth.enforcing || auth.user)" />
 </template>
 
 <script setup>
+import { auth } from './auth.js'
 import { onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import ClosingBanner from './components/ClosingBanner.vue'
 import MaintenanceOverlay from './components/MaintenanceOverlay.vue'
+import MobileTabBar from './components/MobileTabBar.vue'
 import RouteProgress from './components/RouteProgress.vue'
 import { loadFeatureFlags } from './feature-flags'
+import { isPhoneLayout } from './mobile.js'
 import { prefetch } from './prefetch'
+
+// 路由实例：tabbar 是否渲染要跟着当前页走（/play 不显示）
+const route = useRoute()
 
 /**
  * 全局悬停预取委托。
@@ -45,7 +54,7 @@ function onPointerOver(e) {
   prefetch(a.getAttribute('href'))
 }
 
-onMounted(loadFeatureFlags)
+onMounted(() => { if (!auth.enforcing || auth.user) loadFeatureFlags() })
 onMounted(() => {
   document.addEventListener('pointerover', onPointerOver, { passive: true })
 })

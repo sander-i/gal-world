@@ -23,7 +23,7 @@ public class HealthController {
     private final DeploySecurity deploySecurity;
     private final WriteSecurity writeSecurity;
 
-    public HealthController(@Value("${galworld.version:dev}") String version,
+    public HealthController(@Value("${moeshelf.version:dev}") String version,
                             SettingsService settings,
                             DeploySecurity deploySecurity,
                             WriteSecurity writeSecurity) {
@@ -37,7 +37,7 @@ public class HealthController {
     public Map<String, Object> health() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "UP");
-        out.put("app", "gal-world-portal");
+        out.put("app", "moeshelf-portal");
         out.put("version", version);
         // 仓库地址可在「后台管理」里改；是否公开也由后台开关控制，
         // 关掉时不下发该字段，避免未认证访问者看到内网地址

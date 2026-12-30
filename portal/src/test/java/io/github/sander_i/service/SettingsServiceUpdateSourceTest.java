@@ -23,14 +23,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 远程更新源：默认值来自 GALWORLD_UPDATE_* 配置，管理页改过的值优先。
+ * 远程更新源：默认值来自 MOESHELF_UPDATE_* 配置，管理页改过的值优先。
  *
  * 与项目仓库地址同一套规则：原样保存默认值等于清除设置，这样换镜像不用改库。
  */
 class SettingsServiceUpdateSourceTest {
 
     private static final String API = "https://mirror.example/api/v1/repos";
-    private static final String REPO = "mirror/gal-world";
+    private static final String REPO = "mirror/moeshelf";
     private static final String WEB = "https://mirror.example";
 
     private SettingsService service(SettingRepository repo) {

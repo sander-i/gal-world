@@ -35,7 +35,7 @@ public class DeployProbes implements StepProbe {
     public ProbeState probe(String stepId, java.util.Map<String, String> ctx) {
         return switch (stepId) {
             case "win.dir" -> allDirsExist() ? ProbeState.READY : ProbeState.NOT_READY;
-            case "win.cert" -> allExist(paths.dataDir().resolve("certs/galworld.p12"))
+            case "win.cert" -> allExist(paths.dataDir().resolve("certs/moeshelf.p12"))
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "win.sunshine" -> powershellOk(
                     "if (Get-Service SunshineService -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }")
@@ -43,12 +43,12 @@ public class DeployProbes implements StepProbe {
             case "win.sunshine-conf" -> sunshineConfHasSink()
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "win.firewall" -> powershellOk(
-                    "if (Get-NetFirewallRule -DisplayName 'GalWorld Portal' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }")
+                    "if (Get-NetFirewallRule -DisplayName 'MoeShelf Portal' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }")
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "win.moonlight" -> allExist(paths.root().resolve("moonlight-web/moonlight-web.exe"))
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "win.autostart" -> powershellOk(
-                    "schtasks /Query /TN 'GalWorldPortal' 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { exit 0 } else { exit 1 }")
+                    "schtasks /Query /TN 'MoeShelfPortal' 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { exit 0 } else { exit 1 }")
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "lin.python-venv" -> dirReady(paths.root().resolve("venv"))
                     ? ProbeState.READY : ProbeState.NOT_READY;
@@ -75,26 +75,49 @@ public class DeployProbes implements StepProbe {
             case "lin.pulse" -> allExist(
                     paths.root().resolve("bin/pulse-daemon.sh"),
                     paths.root().resolve("bin/pulse-setup.sh"),
-                    userUnit("galworld-pulse.service"))
+                    userUnit("moeshelf-pulse.service"))
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "lin.gameunit" -> allExist(
                     paths.root().resolve("bin/run-game.sh"),
                     paths.root().resolve("bin/stop-game.sh"),
-                    userUnit("galworld-game@.service"))
+                    userUnit("moeshelf-game@.service"))
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "lin.portal-unit" -> commandOk(List.of("bash", "-lc",
-                    "systemctl --user is-active galworld-portal.service"))
+                    "systemctl --user is-active moeshelf-portal.service"))
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "lin.portal-scripts" -> allExist(
                     paths.root().resolve("bin/updater.sh"),
                     paths.root().resolve("bin/backup.sh"),
-                    paths.root().resolve("bin/galworld"),
+                    paths.root().resolve("bin/moeshelf"),
                     paths.root().resolve("bin/gen-stream-cert.sh"))
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "lin.uninstall" -> linuxRuntimeRemoved()
                     ? ProbeState.READY : ProbeState.NOT_READY;
             case "lin.uninstall-admin" -> linuxSystemConfigRolledBack();
             case "lin.uninstall-packages" -> basePackagesPurged();
+            // 容器模式复用同一套运行时探测，只去掉 systemd / 单元相关判断
+            case "ct.packages" -> basePackagesReady();
+            case "ct.wine" -> dirReady(paths.root().resolve(".local/wine"))
+                    || commandOk(List.of("bash", "-lc", "command -v wine"))
+                    ? ProbeState.READY : ProbeState.NOT_READY;
+            case "ct.wine-wow64" -> dirReady(paths.root().resolve(".local/wine11"))
+                    ? ProbeState.READY : ProbeState.NOT_READY;
+            case "ct.wine-wow64-deps" -> commandOk(List.of("bash", "-lc",
+                    "command -v x86_64-w64-mingw32-gcc >/dev/null"
+                            + " && command -v i686-w64-mingw32-g++ >/dev/null"
+                            + " && command -v bison >/dev/null && command -v flex >/dev/null"))
+                    ? ProbeState.READY : ProbeState.NOT_READY;
+            case "ct.python-venv" -> dirReady(paths.root().resolve("venv"))
+                    ? ProbeState.READY : ProbeState.NOT_READY;
+            case "ct.selkies" -> commandOk(List.of("bash", "-lc",
+                    "\"${root}/venv/bin/python\" -c 'import selkies'"
+                            .replace("${root}", paths.root().toString())))
+                    ? ProbeState.READY : ProbeState.NOT_READY;
+            case "ct.scripts" -> containerScriptsReady()
+                    ? ProbeState.READY : ProbeState.NOT_READY;
+            case "ct.pulse" -> containerPulseReady();
+            case "ct.uninstall" -> containerRuntimeRemoved()
+                    ? ProbeState.READY : ProbeState.NOT_READY;
             case "win.uninstall" -> Files.exists(paths.root().resolve("moonlight-web"))
                     ? ProbeState.NOT_READY : ProbeState.READY;
             case "win.uninstall-admin" -> windowsSunshineRemoved();
@@ -126,7 +149,7 @@ public class DeployProbes implements StepProbe {
     }
 
     private Path userUnit(String name) {
-        return Path.of(System.getProperty("galworld.deploy.unit-dir",
+        return Path.of(System.getProperty("moeshelf.deploy.unit-dir",
                         Path.of(System.getProperty("user.home"), ".config", "systemd", "user").toString()))
                 .resolve(name);
     }
@@ -138,16 +161,59 @@ public class DeployProbes implements StepProbe {
             "build-wow64-wine.sh");
 
     private boolean linuxRuntimeRemoved() {
+        return runtimeBinRemoved()
+                && !Files.exists(paths.root().resolve(".local/wine"))
+                && !Files.exists(paths.root().resolve(".local/wine11"))
+                && !Files.exists(paths.root().resolve("venv"))
+                && !Files.exists(userUnit("moeshelf-pulse.service"))
+                && !Files.exists(userUnit("moeshelf-game@.service"));
+    }
+
+    private boolean runtimeBinRemoved() {
         for (String name : RUNTIME_BIN) {
             if (Files.exists(paths.root().resolve("bin").resolve(name))) {
                 return false;
             }
         }
-        return !Files.exists(paths.root().resolve(".local/wine"))
+        return true;
+    }
+
+    private boolean containerRuntimeRemoved() {
+        return runtimeBinRemoved()
+                && !Files.exists(paths.root().resolve(".local/wine"))
                 && !Files.exists(paths.root().resolve(".local/wine11"))
-                && !Files.exists(paths.root().resolve("venv"))
-                && !Files.exists(userUnit("galworld-pulse.service"))
-                && !Files.exists(userUnit("galworld-game@.service"));
+                && !Files.exists(paths.root().resolve("venv"));
+    }
+
+    private static final List<String> PORTAL_BIN = List.of(
+            "updater.sh", "backup.sh", "moeshelf", "gen-stream-cert.sh");
+
+    private boolean containerScriptsReady() {
+        for (String name : RUNTIME_BIN) {
+            if (!Files.isRegularFile(paths.root().resolve("bin").resolve(name))) {
+                return false;
+            }
+        }
+        for (String name : PORTAL_BIN) {
+            if (!Files.isRegularFile(paths.root().resolve("bin").resolve(name))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private ProbeState containerPulseReady() {
+        if (!allExist(paths.root().resolve("bin/pulse-daemon.sh"),
+                paths.root().resolve("bin/pulse-setup.sh"))) {
+            return ProbeState.NOT_READY;
+        }
+        String script = "XDG_RUNTIME_DIR=\"" + paths.root().resolve("data/run")
+                + "\" pactl info >/dev/null 2>&1";
+        CommandRunner.Result r = runner.exec(List.of("bash", "-lc", script));
+        if (r.ok()) {
+            return ProbeState.READY;
+        }
+        return r.exit() == -1 ? ProbeState.UNKNOWN : ProbeState.NOT_READY;
     }
 
     private ProbeState linuxSystemConfigRolledBack() {
@@ -212,7 +278,7 @@ public class DeployProbes implements StepProbe {
     private ProbeState windowsSunshineRemoved() {
         Boolean service = powerShellFlag("if (Get-Service SunshineService -ErrorAction SilentlyContinue) "
                 + "{ exit 0 } else { exit 1 }");
-        Boolean task = powerShellFlag("schtasks /Query /TN 'GalWorldMoonlightWeb' 2>$null | Out-Null; "
+        Boolean task = powerShellFlag("schtasks /Query /TN 'MoeShelfMoonlightWeb' 2>$null | Out-Null; "
                 + "if ($LASTEXITCODE -eq 0) { exit 0 } else { exit 1 }");
         Boolean firewall = powerShellFlag("if (Get-NetFirewallRule -DisplayName 'Sunshine TCP' "
                 + "-ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }");

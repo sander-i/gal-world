@@ -47,8 +47,8 @@ import java.util.regex.Pattern;
  *   <li>体积上限与上传一致（{@link I18nService#MAX_PACK_BYTES}），超限即断流</li>
  * </ul>
  *
- * <p>内网部署需要从局域网拉包时，配 {@code galworld.i18n.market-allow-private=true}
- * 或把主机名加进 {@code galworld.i18n.market-allow-hosts}（非空时只认清单内的主机，
+ * <p>内网部署需要从局域网拉包时，配 {@code moeshelf.i18n.market-allow-private=true}
+ * 或把主机名加进 {@code moeshelf.i18n.market-allow-hosts}（非空时只认清单内的主机，
  * 跳过地址检查）。
  */
 @Component
@@ -75,9 +75,9 @@ public class LocaleMarketClient {
 
     @Autowired
     public LocaleMarketClient(
-            @Value("${galworld.i18n.market-timeout:20s}") Duration timeout,
-            @Value("${galworld.i18n.market-allow-hosts:}") List<String> allowHosts,
-            @Value("${galworld.i18n.market-allow-private:false}") boolean allowPrivate) {
+            @Value("${moeshelf.i18n.market-timeout:20s}") Duration timeout,
+            @Value("${moeshelf.i18n.market-allow-hosts:}") List<String> allowHosts,
+            @Value("${moeshelf.i18n.market-allow-private:false}") boolean allowPrivate) {
         this(HttpClient.newBuilder()
                         .connectTimeout(Duration.ofSeconds(10))
                         // 重定向自己跟，每一跳都要重新校验地址
@@ -108,7 +108,7 @@ public class LocaleMarketClient {
             checkTarget(uri);
             HttpRequest req = HttpRequest.newBuilder(uri)
                     .timeout(timeout)
-                    .header("User-Agent", "gal-world-portal/i18n-market")
+                    .header("User-Agent", "moeshelf-portal/i18n-market")
                     .header("Accept", "application/json,text/plain,application/xml,*/*")
                     .GET()
                     .build();

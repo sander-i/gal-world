@@ -46,40 +46,39 @@ public class IdleStopService {
     /** 每 60 秒扫一次 */
     @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     public void sweep() {
-        int minutes = settings.idleStopMinutes();
-        if (minutes <= 0) {
-            return;
-        }
         List<Game> all = games.findAll();
         Instant now = Instant.now();
         for (Game g : all) {
             try {
-                var st = sessions.status(g.getId(), g.getPort());
-                if (st.state() != SessionService.State.RUNNING) {
-                    continue;
-                }
-                // 基准取「本次会话」的最后心跳，而不是该游戏历史上最后一次心跳。
-                // 用历史心跳会让刚启动、还没进游玩页的会话立刻被判空闲
-                // （实测：9-nine 启动 20 秒就被判「空闲 9651 分钟」停掉）。
-                Instant last = playtime.lastBeat(g.getId());
-                if (last == null) {
-                    // 还没有心跳：以会话启动时间为基准，让新会话有完整的空闲窗口。
-                    // 启动时间也拿不到（刚起、systemd 还没记时间戳）就跳过这一轮。
-                    last = sessions.startedAt(g.getId());
-                    if (last == null) {
-                        continue;
-                    }
-                }
-                long idleMinutes = Duration.between(last, now).toMinutes();
-                if (idleMinutes >= minutes) {
-                    log.info("空闲 {} 分钟，自动停止会话 {}（阈值 {} 分钟）",
-                            idleMinutes, g.getId(), minutes);
-                    sessions.stop(g.getId(), g.getPort());
-                    playtime.closeOpen(g.getId());
+                synchronized (SaveService.gameLock(g.getId())) {
+                    check(g, now);
                 }
             } catch (RuntimeException e) {
                 log.warn("空闲检查失败 {}: {}", g.getId(), e.toString());
             }
+        }
+    }
+
+    private void check(Game g, Instant now) {
+        var st = sessions.status(g.getId(), g.getPort());
+        if (st.state() != SessionService.State.RUNNING) {
+            if (SessionService.stopped(st)) sessions.parkIfStopped(g.getId(), g.getPort());
+            return;
+        }
+        String owner = sessions.owner(g.getId());
+        int minutes = owner == null ? settings.idleStopMinutes() : settings.idleStopMinutes(owner);
+        if (minutes <= 0) return;
+        // 上个账号的游戏异常退出时可能仍有未结算的心跳，不能用它提前停止新会话。
+        Instant last = playtime.lastBeat(g.getId());
+        Instant started = sessions.startedAt(g.getId());
+        if (last == null || (started != null && started.isAfter(last))) last = started;
+        if (last == null) return;
+        long idleMinutes = Duration.between(last, now).toMinutes();
+        if (idleMinutes >= minutes) {
+            log.info("空闲 {} 分钟，自动停止会话 {}（阈值 {} 分钟）",
+                    idleMinutes, g.getId(), minutes);
+            sessions.stop(g.getId(), g.getPort());
+            playtime.closeOpen(g.getId());
         }
     }
 }

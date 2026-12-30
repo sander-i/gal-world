@@ -4,11 +4,14 @@
 -->
 
 <script setup>
+import { auth } from '../auth.js'
 import { t, useI18n } from '../i18n.js'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, getWriteToken, setWriteToken as persistWriteToken } from '../api'
 import { primeSettings } from '../feature-flags'
-import { notify } from '../feedback'
+import { confirmAction, notify } from '../feedback'
+import { isPhoneLayout } from '../mobile.js'
+import { BUILTIN_THEMES, themeName } from '../theme.js'
 import ThemePicker from '../components/ThemePicker.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 
@@ -36,20 +39,37 @@ const about = ref({ version: '', repoUrl: '' })
 /** 远端有新版时的检查结果；无更新或检查失败都保持 null */
 const updateInfo = ref(null)
 
-/** 写接口令牌：后端未启用保护时留空即可 */
-const writeToken = ref(getWriteToken())
-/** 已保存到 localStorage 的令牌，决定「写接口令牌」区块是否展示；
- *  不能直接用输入框的值，否则刚输入第一个字符区块就隐藏了 */
+/**
+ * 写接口令牌：后端未启用保护时留空即可。
+ *
+ * 输入框刻意不预填已保存的值：预填会把明文摊在页面上（旁边还坐着别人），
+ * 且直接输入新令牌会拼成「旧+新」。状态只用「已配置 / 未配置」表达。
+ */
+const writeToken = ref('')
+/** 已保存到 localStorage 的令牌，只用来判断状态，不回显明文 */
 const savedWriteToken = ref(getWriteToken())
-const writeTokenSaved = computed(() => !!savedWriteToken.value.trim())
+const writeTokenConfigured = computed(() => !!savedWriteToken.value.trim())
 
 function saveWriteToken() {
-  persistWriteToken(writeToken.value)
-  // 重新读一次，让 "当前" 提示跟着输入框的值走
-  writeToken.value = getWriteToken()
-  savedWriteToken.value = writeToken.value
-  notify.success(writeToken.value ? t('令牌已保存到本机') : t('已清空令牌'))
+  const v = writeToken.value.trim()
+  if (!v) return
+  persistWriteToken(v)
+  writeToken.value = ''
+  savedWriteToken.value = getWriteToken()
+  notify.success(t('令牌已保存到本机'))
   nextTick(updateActiveNav)
+}
+
+/** 清除前二次确认：清空后写操作会立刻 403，误点代价是当场进不了游戏 */
+async function clearWriteToken() {
+  const ok = await confirmAction(t('清除本机的写接口令牌？清除后写操作会被服务端拒绝。'), {
+    title: t('清除写接口令牌'), confirmText: t('清除'),
+  })
+  if (!ok) return
+  persistWriteToken('')
+  writeToken.value = ''
+  savedWriteToken.value = ''
+  notify.success(t('已清空令牌'))
 }
 
 /** 目录项：computed 而非常量，否则语言切换后不更新 */
@@ -66,20 +86,31 @@ const baseNavItems = computed(() => [
   { id: 'access', label: t('写接口令牌') },
   { id: 'about', label: t('关于') },
 ])
+
+/**
+ * 移动端隐藏的设置项（MOBILE-PLAN §6.8）。
+ *
+ * 这些块本身保留在模板里，只用 v-if 收起：桌面端布局与行为必须逐字节不变，
+ * 复制一份移动端精简版会让两边的设置项慢慢漂移。
+ */
+const MOBILE_HIDDEN = new Set([
+  'features', 'switch-mode', 'canvas-calibrate', 'idle-stop',
+  'cg-sound', 'rotation-toggle', 'media-default',
+])
 /**
  * 写接口令牌区块是否显示。
  *
- * 服务端已配置部署令牌（GALWORLD_DEPLOY_TOKEN / galworld.deploy.token）时
- * 不再显示：运维已经有一道统一入口，不该再让人填第二个令牌。
- * 例外是服务端确实启用了写接口保护（writeTokenConfigured）——那时不填
- * 令牌所有写操作都会 403，区块必须留着。
- * 本机填过令牌后同样隐藏，修改入口只保留在后台管理页。
+ * 移动端始终显示：后台管理页在移动端被拦到 /desktop-only，这里是唯一入口。
+ * 桌面端保持改造前的规则——本机填过就收起；服务端配了部署令牌且没启用
+ * 写接口保护时也不显示（运维已有统一入口，不该再填第二个令牌）。
  */
-const showWriteToken = computed(() => !writeTokenSaved.value
-  && (!about.value.deployTokenConfigured || about.value.writeTokenConfigured))
+const showWriteToken = computed(() => !auth.enforcing && (isPhoneLayout.value || (!writeTokenConfigured.value
+  && (!about.value.deployTokenConfigured || about.value.writeTokenConfigured))))
 const navItems = computed(() =>
-  baseNavItems.value.filter((n) => n.id !== 'access' || showWriteToken.value))
-const activeNav = ref('switch-mode')
+  baseNavItems.value.filter((n) => (n.id !== 'access' || showWriteToken.value)
+    && !(isPhoneLayout.value && MOBILE_HIDDEN.has(n.id))))
+// 默认高亮「切换方式」是桌面习惯；移动端它被收起，落在第一项（界面语言）上
+const activeNav = ref(isPhoneLayout.value ? 'language' : 'switch-mode')
 
 /** 仓库地址由后台管理配置；开关关闭时 /api/health 不下发该字段 */
 const repoBase = computed(() => (about.value.repoUrl || '').replace(/\/+$/, ''))
@@ -99,15 +130,26 @@ const versionTagUrl = computed(() => {
     : RELEASES_PAGE.value
 })
 
+/**
+ * 点击目录后短暂锁定高亮。
+ *
+ * 短页面（移动端「写接口令牌」）滚动会被钳到底，随后「到底即最后一项」
+ * 规则会把高亮改成「关于」，用户点的是令牌却看到关于被选中。
+ * 锁 800ms 让用户的点击意图优先，滚动结束后再恢复跟随。
+ */
+let navLockUntil = 0
+
 /** 右侧目录定位到对应卡片 */
 function gotoSection(id) {
   activeNav.value = id
+  navLockUntil = Date.now() + 800
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 /** 滚动时反查当前可视卡片，让左侧目录跟随高亮 */
 let scrollRaf = 0
 function updateActiveNav() {
+  if (Date.now() < navLockUntil) return
   const offset = 60
   let current = navItems.value[0].id
   for (const n of navItems.value) {
@@ -193,6 +235,20 @@ function setDefaultMediaMode(mode) {
   save({ defaultMediaMode: mode })
 }
 
+/**
+ * 站点默认主题：新访客（本机没有选择）看到的主题。
+ *
+ * 名称复用 theme.js 的 BUILTIN_THEMES + themeName()，不在这里另抄一份文案，
+ * 否则主题改名后两处会对不上。选项按内置主题顺序排。
+ */
+const defaultThemeOptions = computed(() =>
+  BUILTIN_THEMES.map((th) => ({ id: th.id, label: themeName(th) })))
+const currentDefaultTheme = computed(() => settings.value?.defaultTheme || 'paper')
+
+function setDefaultTheme(id) {
+  save({ defaultTheme: id })
+}
+
 /** kind: cover | cg */
 function setRotationMode(kind, m) {
   save({ [kind + 'RotationMode']: m })
@@ -217,8 +273,20 @@ function setRotationInterval(kind, value, unit) {
 
 onMounted(() => {
   load().then(updateActiveNav)
-  checkUpdate()
+  // 移动端不展示版本更新提示（对应区块已隐藏），就不必白跑一次 Release 检查
+  if (!isPhoneLayout.value) checkUpdate()
   window.addEventListener('scroll', onScroll, { passive: true })
+})
+
+// 跨过 700px 断点时可见区块会变，目录高亮要按新的集合重新算；
+// 否则会停在一个已被 v-if 移除的 id 上，看起来像「没选中任何项」。
+// 同时补跑一次更新检查：窄屏首屏跳过的那次，在拉宽窗口后要补上。
+watch(isPhoneLayout, (mobile) => {
+  if (!mobile && !updateInfo.value) checkUpdate()
+  if (!navItems.value.some((n) => n.id === activeNav.value)) {
+    activeNav.value = navItems.value[0].id
+  }
+  nextTick(updateActiveNav)
 })
 
 onBeforeUnmount(() => {
@@ -286,9 +354,27 @@ onBeforeUnmount(() => {
           <span class="muted-sm">{{ t("仅影响本机浏览器") }}</span>
         </div>
         <ThemePicker />
+
+        <!-- 登录后默认主题随账号保存，未登录模式保留站点默认主题。 -->
+        <template v-if="!isPhoneLayout">
+          <div class="section-title">{{ auth.user ? t("账号默认主题") : t("站点默认主题") }}</div>
+          <p class="muted-sm" style="margin-bottom:14px">
+            {{ auth.user ? t("本账号在其他浏览器登录时使用此主题，本机选择优先。") : t("影响新访客与本机未选择主题的浏览器；本机选择仍优先。") }}</p>
+          <div class="seg">
+            <button
+              v-for="opt in defaultThemeOptions"
+              :key="opt.id"
+              :class="{ on: currentDefaultTheme === opt.id }"
+              :disabled="busy"
+              @click="setDefaultTheme(opt.id)"
+            >{{ opt.label }}</button>
+          </div>
+          <p class="muted-sm" style="margin-top:12px">
+            {{ t("当前：{0}", defaultThemeOptions.find((o) => o.id === currentDefaultTheme)?.label || currentDefaultTheme) }}</p>
+        </template>
       </section>
 
-      <section id="features" class="panel">
+      <section v-if="!isPhoneLayout" id="features" class="panel">
         <div class="panel-head">
           <h2>{{ t("功能开关") }}</h2>
           <span class="muted-sm">{{ t("停用只隐藏界面，数据保留") }}</span>
@@ -327,7 +413,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section id="switch-mode" class="panel">
+      <section v-if="!isPhoneLayout" id="switch-mode" class="panel">
         <div class="panel-head">
           <h2>{{ t("切换游戏的方式") }}</h2>
         </div>
@@ -349,7 +435,7 @@ onBeforeUnmount(() => {
           {{ t("当前：{0}", settings.switchMode === 'tab' ? t('新标签页（可并排多个游戏）') : t('当前页跳转（单窗口更简洁）')) }}</p>
       </section>
 
-      <section id="canvas-calibrate" class="panel">
+      <section v-if="!isPhoneLayout" id="canvas-calibrate" class="panel">
         <div class="panel-head">
           <h2>{{ t("画面校准") }}</h2>
         </div>
@@ -373,7 +459,7 @@ onBeforeUnmount(() => {
             : t('自动——进入游戏后自动校准')) }}</p>
       </section>
 
-      <section id="idle-stop" class="panel">
+      <section v-if="!isPhoneLayout" id="idle-stop" class="panel">
         <div class="panel-head">
           <h2>{{ t("空闲自动停止") }}</h2>
         </div>
@@ -392,7 +478,7 @@ onBeforeUnmount(() => {
           {{ t("当前：{0}", settings.idleStopMinutes === '0' ? t('不自动停止') : settings.idleStopMinutes + t(' 分钟')) }}</p>
       </section>
 
-      <section id="cg-sound" class="panel">
+      <section v-if="!isPhoneLayout" id="cg-sound" class="panel">
         <div class="panel-head">
           <h2>{{ t("宣传 CG 声音") }}</h2>
         </div>
@@ -414,7 +500,7 @@ onBeforeUnmount(() => {
           {{ t("当前：{0}", settings.cgSound === 'true' ? t('默认有声（可能和游戏声音重叠）') : t('默认静音')) }}</p>
       </section>
 
-      <section id="rotation-toggle" class="panel">
+      <section v-if="!isPhoneLayout" id="rotation-toggle" class="panel">
         <div class="panel-head">
           <h2>{{ t("轮换功能") }}</h2>
         </div>
@@ -436,7 +522,7 @@ onBeforeUnmount(() => {
           {{ t("当前：{0}", settings.rotationEnabled === 'false' ? t('已关闭（固定首项）') : t('已开启')) }}</p>
 
         <div v-if="settings.rotationEnabled !== 'false'">
-          <div class="section-title">{{ t("轮换规则（全局默认）") }}</div>
+          <div class="section-title">{{ auth.user ? t("轮换规则（账号默认）") : t("轮换规则（全局默认）") }}</div>
           <p class="muted-sm" style="margin-bottom:14px">
             {{ t("封面与宣传 CG 的切换规则各自独立。作用于未单独定制的游戏。") }}</p>
 
@@ -516,7 +602,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section id="media-default" class="panel">
+      <section v-if="!isPhoneLayout" id="media-default" class="panel">
         <div class="panel-head">
           <h2>{{ t("游戏页展示") }}</h2>
         </div>
@@ -560,14 +646,19 @@ onBeforeUnmount(() => {
           {{ t("首页固定推荐 10 款，推荐位高度不再随游戏数量变化。") }}</p>
       </section>
 
+      <!-- 写接口令牌：登录模块启用后由会话接管，不再显示；
+           未启用时移动端始终显示（后台管理被拦到维护页，这里是唯一入口），
+           桌面端沿用改造前的收起规则，见 showWriteToken。 -->
       <section v-if="showWriteToken" id="access" class="panel">
         <div class="panel-head">
           <h2>{{ t("写接口令牌") }}</h2>
           <span class="muted-sm">{{ t("仅本机浏览器") }}</span>
         </div>
         <p class="muted-sm" style="margin-bottom:14px">
-          {{ t("门户默认不校验写操作。如果服务端配置了") }}<code>GALWORLD_WRITE_TOKEN</code>
-          {{ t("（或") }}<code>galworld.write.token</code>{{ t("），启动游戏、上传媒体、修改设置都会被拒绝（403）， 需要在这里填入同一个令牌。这里只保存到本机 localStorage，不会修改服务端配置。 填写后本区块会隐藏，之后如需修改请到「后台管理」页。") }}</p>
+          <span v-if="auth.enforcing">{{ t('账号共享游戏库。启用后，登录会话接管写接口保护。') }}</span>
+          <template v-else>
+          {{ t("门户默认不校验写操作。如果服务端配置了") }}<code>MOESHELF_WRITE_TOKEN</code>
+          {{ t("（或") }}<code>moeshelf.write.token</code>{{ t("），启动游戏、上传媒体、修改设置都会被拒绝（403）， 需要在这里填入同一个令牌。这里只保存到本机 localStorage，不会修改服务端配置。 之后如需更换或清除，请回到「设置」页的本区块操作。") }}</template></p>
         <p class="muted-sm" style="margin-bottom:14px">
           {{ t("服务端当前：{0}", about.writeTokenConfigured ? t('已启用写接口保护') : t('未启用写接口保护')) }}</p>
         <div class="deploy-token-row">
@@ -575,13 +666,17 @@ onBeforeUnmount(() => {
             v-model="writeToken"
             class="input"
             type="password"
-            :placeholder="t('写接口令牌（未启用保护时留空）')"
+            autocomplete="off"
+            :placeholder="writeTokenConfigured
+              ? t('已填写，输入新令牌可覆盖')
+              : t('写接口令牌（未启用保护时留空）')"
             @keyup.enter="saveWriteToken"
           />
-          <button class="btn" @click="saveWriteToken">{{ t("保存") }}</button>
+          <button class="btn primary sm" type="button" :disabled="!writeToken.trim()" @click="saveWriteToken">{{ t("保存") }}</button>
+          <button class="btn" type="button" :disabled="!writeTokenConfigured" @click="clearWriteToken">{{ t("清除") }}</button>
         </div>
         <p class="muted-sm" style="margin-top:10px">
-          {{ t("当前：{0}", writeTokenSaved ? t('已填写（保存在本机 localStorage）') : t('未填写')) }}</p>
+          {{ t("当前：{0}", writeTokenConfigured ? t('已配置') : t('未配置')) }}</p>
       </section>
 
       <section id="about" class="panel">
@@ -596,7 +691,7 @@ onBeforeUnmount(() => {
             </a>
             <span v-else class="mono">{{ about.version || 'dev' }}</span>
             <span
-              v-if="updateInfo"
+              v-if="updateInfo && !isPhoneLayout"
               class="version-update mono"
               :title="t('到后台管理进行更新处理')"
             >{{ normalizeVersion(updateInfo.currentVersion || about.version) }} -&gt; {{ normalizeVersion(updateInfo.latestVersion) }}</span>
@@ -621,3 +716,36 @@ onBeforeUnmount(() => {
       </div>
   </div>
 </template>
+
+<style scoped>
+/*
+ * 窄屏下设置页的目录改为横向滚动。
+ *
+ * styles.css 的 @media (max-width: 860px) 已经做了 flex-direction: row +
+ * overflow-x: auto，这里只补两件它没覆盖的事：
+ *  1. 顶部导航在移动端还有 tabbar，吸顶目录会与顶栏叠在一起，取消 sticky；
+ *  2. 横向滚动条在手机上不可见，给右侧留一点内边距，让最后一个 chip
+ *     不是紧贴屏幕边缘（否则看起来像被截断了）。
+ * 不写任何颜色：目录的配色仍来自 .settings-nav 的全局规则。
+ */
+@media (max-width: 700px) {
+  .settings-nav {
+    position: static;
+    top: auto;
+    margin: 0 -2px;
+    padding: 6px 8px;
+    gap: 4px;
+    /* 触控横向滑动时不要触发浏览器的翻页手势 */
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-nav button {
+    flex: none;
+  }
+}
+</style>

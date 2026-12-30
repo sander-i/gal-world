@@ -14,33 +14,39 @@
 #   ./deploy/release.sh --gitee-only  # 只发 Gitee
 #   ./deploy/release.sh --github-only # 只发 GitHub
 #   ./deploy/release.sh --dry-run     # 只构建，不发
+#   ./deploy/release.sh --auth-only   # 只构建独立登录安装包，不发
 #
-# 预发布：GALWORLD_RELEASE_TAG=v0.1.0-rc.1（tag 不等于 v<version> 时自动标 prerelease）
+# 预发布：MOESHELF_RELEASE_TAG=v0.1.0-rc.1（tag 不等于 v<version> 时自动标 prerelease）
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTAL="$REPO_ROOT/portal"
 OWNER="${GITEE_OWNER:-sander-o}"
-REPO="${GITEE_REPO:-gal-world}"
+REPO="${GITEE_REPO:-moeshelf}"
 API="https://gitee.com/api/v5/repos/$OWNER/$REPO"
 GH_OWNER="${GITHUB_OWNER:-sander-i}"
-GH_REPO="${GITHUB_REPO:-gal-world}"
+GH_REPO="${GITHUB_REPO:-moeshelf}"
 GH_API="https://api.github.com/repos/$GH_OWNER/$GH_REPO"
-JAVA_HOME_LOCAL="${JAVA_HOME_LOCAL:-/g/Program Files/Java/corretto-17.0.14}"
+JAVA_HOME_LOCAL="${JAVA_HOME_LOCAL:-${JAVA_HOME:-}}"
+if [[ -z "$JAVA_HOME_LOCAL" && -d "/g/Program Files/Java/corretto-17.0.14" ]]; then
+  JAVA_HOME_LOCAL="/g/Program Files/Java/corretto-17.0.14"
+fi
 DRY=0
+AUTH_ONLY=0
 PUBLISH_GITEE=1
 PUBLISH_GITHUB=1
+die() { echo "$*" >&2; exit 1; }
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY=1 ;;
+    --auth-only) AUTH_ONLY=1; DRY=1 ;;
     --gitee-only) PUBLISH_GITHUB=0 ;;
     --github-only) PUBLISH_GITEE=0 ;;
-    *) die "未知参数: $arg（可用：--dry-run / --gitee-only / --github-only）" ;;
+    *) die "未知参数: $arg（可用：--dry-run / --auth-only / --gitee-only / --github-only）" ;;
   esac
 done
 
 say() { printf '\n== %s\n' "$*"; }
-die() { echo "$*" >&2; exit 1; }
 
 # 令牌只经 stdin 传给 curl -K -，不出现在任何进程的 argv 中。
 auth_curl() {
@@ -50,17 +56,21 @@ auth_curl() {
 say "检查依赖"
 need() { command -v "$1" >/dev/null 2>&1 || die "缺少必需命令: $1"; }
 need awk
-need stat
 need sha256sum
-need npm
 need mvn
-if [[ "$DRY" == "1" ]]; then
+if [[ "$AUTH_ONLY" == "1" ]]; then
+  need tar
+else
+  need stat
+  need npm
+fi
+if [[ "$DRY" == "1" && "$AUTH_ONLY" == "0" ]]; then
   # curl/jq/git/unzip 只有正式发布才用；本地 dry-run 不因缺它们失败。
   for t in curl jq git unzip; do
     command -v "$t" >/dev/null 2>&1 \
       || echo "警告: 未找到 $t（dry-run 不需要；正式发布必需）" >&2
   done
-else
+elif [[ "$DRY" == "0" ]]; then
   need curl
   need jq
   need git
@@ -69,7 +79,7 @@ fi
 
 # 从 portal/pom.xml 读取项目自身的 version（单次 awk，不依赖 maven-help-plugin）。
 VERSION="$(awk '
-  /<artifactId>[[:space:]]*gal-world-portal[[:space:]]*<\/artifactId>/ { found = 1; next }
+  /<artifactId>[[:space:]]*moeshelf-portal[[:space:]]*<\/artifactId>/ { found = 1; next }
   found && /<version>/ {
     sub(/^[[:space:]]*<version>[[:space:]]*/, "")
     sub(/[[:space:]]*<\/version>.*$/, "")
@@ -94,19 +104,45 @@ else
     || die "正式发布版本必须是 X.Y.Z: $VERSION"
 fi
 
+AUTH_JAR="moeshelf-auth-$VERSION.jar"
+build_auth() {
+  say "构建独立登录模块"
+  (cd "$REPO_ROOT/auth"; JAVA_HOME="$JAVA_HOME_LOCAL" mvn -q -B "$@" "-Drevision=$VERSION" -DskipTests package)
+}
+
+# 离线包使用与正式发布相同的 modules.auth 描述，单独构建不触碰其他发布物。
+package_auth() {
+  cp "$REPO_ROOT/auth/target/$AUTH_JAR" "$DIST/$AUTH_JAR"
+  local sha
+  sha="$(sha256sum "$DIST/$AUTH_JAR" | awk '{print $1}')"
+  printf -v AUTH_MODULE '{"auth":{"version":"%s","file":"%s","sha256":"%s"}}' "$VERSION" "$AUTH_JAR" "$sha"
+}
+
+if [[ "$AUTH_ONLY" == "1" ]]; then
+  build_auth
+  DIST="$REPO_ROOT/auth/target/package/$VERSION"
+  mkdir -p "$DIST"
+  package_auth
+  printf '{"schemaVersion":1,"version":"%s","modules":%s}\n' "$VERSION" "$AUTH_MODULE" >"$DIST/release-manifest.json"
+  ARCHIVE="$REPO_ROOT/auth/target/moeshelf-auth-$VERSION.tar.gz"
+  tar -czf "$ARCHIVE" -C "$REPO_ROOT/auth/target/package" "$VERSION/$AUTH_JAR" "$VERSION/release-manifest.json"
+  say "登录模块离线包：$ARCHIVE"
+  exit 0
+fi
+
 # 更新门槛：低于该版本的安装不能自动升级（jar/H2 结构不兼容时抬高它）。
 # 这是兼容性策略值，不是产品版本；产品版本只从 portal/pom.xml 读。
 # 0.0.1 是首个可升级版本，所以默认值就是它；需要阻断老版本时用环境变量抬高。
-MIN_FROM_VERSION="${GALWORLD_MIN_FROM_VERSION:-0.0.1}"
+MIN_FROM_VERSION="${MOESHELF_MIN_FROM_VERSION:-0.0.1}"
 
 # 分支验证时用独立 tag（如 v<version>-pr7），默认仍是正式版本 tag
-TAG="${GALWORLD_RELEASE_TAG:-v$VERSION}"
+TAG="${MOESHELF_RELEASE_TAG:-v$VERSION}"
 [[ "$TAG" =~ ^[A-Za-z0-9._/-]+$ ]] \
-  || die "GALWORLD_RELEASE_TAG 只能包含字母、数字、. _ / -：$TAG"
+  || die "MOESHELF_RELEASE_TAG 只能包含字母、数字、. _ / -：$TAG"
 # 分支包标记为预发布，避免占住 /releases/latest 把普通升级引到分支代码上
 PRERELEASE=false
 [[ "$TAG" == "v$VERSION" ]] || PRERELEASE=true
-JAR="gal-world-portal-$VERSION.jar"
+JAR="moeshelf-portal-$VERSION.jar"
 COMMIT=""
 TOKEN=""
 
@@ -149,9 +185,12 @@ say "构建前端与 jar"
 cd "$PORTAL/frontend"; npm run build
 cd "$PORTAL"; JAVA_HOME="$JAVA_HOME_LOCAL" mvn -q -o -B -DskipTests package
 
+build_auth -o
+
 say "生成发布物"
 DIST="$REPO_ROOT/dist"; rm -rf "$DIST"; mkdir -p "$DIST"
 cp "$PORTAL/target/$JAR" "$DIST/$JAR"
+package_auth
 # 合规：许可证与第三方声明随发布物一起提供，与 jar 内 META-INF 副本一致。
 cp "$REPO_ROOT/LICENSE" "$DIST/LICENSE"
 cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$DIST/THIRD-PARTY-NOTICES.md"
@@ -159,21 +198,21 @@ SIZE="$(stat -c %s "$DIST/$JAR")"
 SHA="$(sha256sum "$DIST/$JAR" | awk '{print $1}')"
 printf '%s  %s\n' "$SHA" "$JAR" >"$DIST/$JAR.sha256"
 # manifest 覆盖 jar + 许可文件；更新器只取 artifact.name 指定的 jar，其余资产不影响更新。
-MANIFEST_FILES=("$JAR" "$JAR.sha256" "release-manifest.json" "LICENSE" "THIRD-PARTY-NOTICES.md")
-printf '{"schemaVersion":1,"version":"%s","tag":"%s","artifact":{"name":"%s","size":%s,"sha256":"%s"},"minFromVersion":"%s","dbSchema":1,"notes":"","rollbackNotes":"启动失败时恢复 pre-update 备份的 jar 与 H2"}\n' \
-  "$VERSION" "$TAG" "$JAR" "$SIZE" "$SHA" "$MIN_FROM_VERSION" >"$DIST/release-manifest.json"
+MANIFEST_FILES=("$AUTH_JAR" "$JAR" "$JAR.sha256" "release-manifest.json" "LICENSE" "THIRD-PARTY-NOTICES.md")
+printf '{"schemaVersion":1,"version":"%s","tag":"%s","artifact":{"name":"%s","size":%s,"sha256":"%s"},"modules":%s,"minFromVersion":"%s","dbSchema":1,"notes":"","rollbackNotes":"启动失败时恢复 pre-update 备份的 jar 与 H2"}\n' \
+  "$VERSION" "$TAG" "$JAR" "$SIZE" "$SHA" "$AUTH_MODULE" "$MIN_FROM_VERSION" >"$DIST/release-manifest.json"
 
 if [[ "$DRY" == "1" ]]; then
   say "dry-run 完成：$DIST"; exit 0
 fi
 
-# 正式发布前确认 jar 里打包的 galworld.version 就是本次 VERSION，
+# 正式发布前确认 jar 里打包的 moeshelf.version 就是本次 VERSION，
 # 避免 pom 改了但资源过滤/前端构建产物没跟上时发布一个「版本号对不上」的包。
 say "校验 jar 内版本"
 EMBEDDED_VERSION="$(unzip -p "$DIST/$JAR" BOOT-INF/classes/application.yml \
   | awk '/^[[:space:]]+version:/ && !found { print $2; found = 1 }')"
 [[ "$EMBEDDED_VERSION" == "$VERSION" ]] \
-  || die "jar 内 galworld.version=${EMBEDDED_VERSION:-<空>} 与 VERSION=$VERSION 不一致"
+  || die "jar 内 moeshelf.version=${EMBEDDED_VERSION:-<空>} 与 VERSION=$VERSION 不一致"
 
 # 构建不应改动受版本控制的文件；创建 Release 前再确认一次。
 require_clean_tree
@@ -286,7 +325,7 @@ fi
 # 与 .github/workflows/release.yml 保持同一套约定：
 #   - 正文用 docs/release-notes/<version>.en.md（Gitee 用 .zh.md）
 #   - 资产与 Gitee 完全一致，更新器只认 manifest 里的 artifact.name
-#   - prerelease 标记与 Gitee 同步（GALWORLD_RELEASE_TAG 不是 v<version> 时为 true）
+#   - prerelease 标记与 Gitee 同步（MOESHELF_RELEASE_TAG 不是 v<version> 时为 true）
 #
 # 端点差异：创建/查询在 api.github.com，上传资产必须在 uploads.github.com，
 # 且上传 URL 要用 Release 响应里的 upload_url（去掉 {?name,label} 模板）。

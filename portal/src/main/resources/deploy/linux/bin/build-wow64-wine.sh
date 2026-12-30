@@ -17,8 +17,16 @@
 # 「安装 wow64 Wine 编译依赖」步骤安装，本脚本不碰 apt。
 set -euo pipefail
 
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
-PREFIX="$GALROOT/.local/wine11"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
+PREFIX="$MOESHELFROOT/.local/wine11"
 VERSION="${WINE_VERSION:-11.21}"
 JOBS="$(nproc)"
 WORK="${WINE_BUILD_DIR:-$HOME/wine-build}"

@@ -5,9 +5,11 @@
 
 package io.github.sander_i.web;
 
+import io.github.sander_i.deploy.DeploySecurity;
 import io.github.sander_i.i18n.I18n;
 import io.github.sander_i.platform.OsKind;
 import io.github.sander_i.update.UpdateService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -27,19 +29,25 @@ public class UpdateController {
 
     private final UpdateService service;
     private final OsKind os;
+    private final DeploySecurity security;
 
     /**
      * Spring 要注入这个构造器。类里同时还有一个包可见的测试构造器，
      * 不显式标注 @Autowired 时 Spring 6.1 会按「无默认构造器」处理并启动失败。
      */
     @Autowired
-    public UpdateController(UpdateService service) {
-        this(service, OsKind.current());
+    public UpdateController(UpdateService service, DeploySecurity security) {
+        this(service, OsKind.current(), security);
     }
 
     UpdateController(UpdateService service, OsKind os) {
+        this(service, os, null);
+    }
+
+    UpdateController(UpdateService service, OsKind os, DeploySecurity security) {
         this.service = service;
         this.os = os;
+        this.security = security;
     }
 
     @GetMapping("/check")
@@ -64,7 +72,8 @@ public class UpdateController {
     }
 
     @PostMapping("/apply")
-    public ResponseEntity<?> apply(@RequestBody ApplyRequest body) {
+    public ResponseEntity<?> apply(@RequestBody ApplyRequest body, HttpServletRequest req) {
+        if (security != null) security.check(req);
         if (os == OsKind.OTHER) {
             throw new UnsupportedOperationException(I18n.t("当前平台不支持远程更新: {0}", os));
         }
@@ -74,7 +83,8 @@ public class UpdateController {
     }
 
     @GetMapping("/status")
-    public Map<String, Object> status() {
+    public Map<String, Object> status(HttpServletRequest req) {
+        if (security != null) security.check(req);
         return service.status();
     }
 

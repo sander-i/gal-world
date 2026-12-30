@@ -8,7 +8,7 @@ set +euo pipefail
 
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 GAME=sample-game
-DIR="$HOME/galworld/games/$GAME"
+DIR="$HOME/moeshelf/games/$GAME"
 export WINEPREFIX="$DIR/wineprefix"
 export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
 export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
@@ -40,7 +40,7 @@ echo "--- 缓存的设备："
 wine reg query "HKCU\\Software\\Wine\\Drivers\\winealsa.drv\\devices" 2>&1 | head -10
 
 echo "=== 用极简配置跑游戏 25s"
-cat > /tmp/gal-min.conf <<'EOF'
+cat > /tmp/moeshelf-min.conf <<'EOF'
 pcm.!default {
     type hw
     card 0
@@ -52,7 +52,7 @@ ctl.!default {
     card 0
 }
 EOF
-ALSA_CONFIG_PATH=/tmp/gal-min.conf timeout 25 wine sample-game.exe >/tmp/game-min.log 2>&1 &
+ALSA_CONFIG_PATH=/tmp/moeshelf-min.conf timeout 25 wine sample-game.exe >/tmp/game-min.log 2>&1 &
 GPID=$!
 sleep 12
 echo "--- 播放端状态："

@@ -33,12 +33,12 @@ class GameDownloadServiceTest {
         Path game = root.resolve("games/g1");
         Files.createDirectories(game.resolve("savedata"));
         Files.createDirectories(game.resolve("wineprefix/drive_c"));
-        Files.createDirectories(game.resolve(".galworld-restore-old"));
+        Files.createDirectories(game.resolve(".moeshelf-restore-old"));
         Files.writeString(game.resolve("game.exe"), "exe");
         Files.writeString(game.resolve("savedata/global.sav"), "save");
         Files.writeString(game.resolve("wineprefix/drive_c/system.reg"), "reg");
         Files.writeString(game.resolve("game.env"), "GAME_ID=g1");
-        Files.writeString(game.resolve(".galworld-restore-old/leak.txt"), "leak");
+        Files.writeString(game.resolve(".moeshelf-restore-old/leak.txt"), "leak");
     }
 
     @AfterEach
@@ -83,7 +83,21 @@ class GameDownloadServiceTest {
         assertTrue(names.contains("savedata/"), names.toString());
         assertFalse(names.stream().anyMatch(n -> n.startsWith("wineprefix")));
         assertFalse(names.contains("game.env"));
-        assertFalse(names.stream().anyMatch(n -> n.startsWith(".galworld-")));
+        assertFalse(names.stream().anyMatch(n -> n.startsWith(".moeshelf-")));
+    }
+
+    @Test
+    void managedGamesExcludeSavesAndDoNotReuseAnOldPackage() throws Exception {
+        String old = await(service.start("g1").jobId()).jobId();
+        Files.createDirectories(root.resolve("data/saves/g1"));
+        assertNull(service.current("g1"));
+        assertThrows(GameDownloadService.NotFound.class, () -> service.file("g1", old));
+        assertEquals(1, service.estimate("g1").totalFiles());
+        var job = await(service.start("g1").jobId());
+        try (var zip = new ZipFile(service.file("g1", job.jobId()).toFile())) {
+            assertNotNull(zip.getEntry("game.exe"));
+            assertNull(zip.getEntry("savedata/global.sav"));
+        }
     }
 
     @Test

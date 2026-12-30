@@ -109,7 +109,7 @@ public class UpdaterLauncher {
                 throw new IllegalStateException(I18n.t("更新器不存在: {0}", script));
             }
             return new ProcessBuilder("systemd-run", "--user", "--collect",
-                    "--unit=galworld-updater-" + jobId.replace("upd-", ""),
+                    "--unit=moeshelf-updater-" + jobId.replace("upd-", ""),
                     "/bin/bash", script.toString())
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD);

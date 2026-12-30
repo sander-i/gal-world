@@ -10,13 +10,13 @@ import org.springframework.context.annotation.Configuration;
 
 import java.nio.file.Path;
 
-/** Gal World 运行时目录，默认 {@code ~/galworld}，可用环境变量 GALWORLD_ROOT 覆盖。 */
+/** MoeShelf 运行时目录，默认 {@code ~/moeshelf}，可用环境变量 MOESHELF_ROOT 覆盖。 */
 @Configuration
 public class PathConfig {
 
     private final Path root;
 
-    public PathConfig(@Value("${galworld.root:${user.home}/galworld}") String root) {
+    public PathConfig(@Value("${moeshelf.root:${user.home}/moeshelf}") String root) {
         this.root = Path.of(root).toAbsolutePath().normalize();
     }
 
@@ -37,11 +37,11 @@ public class PathConfig {
     }
 
     /**
-     * Gal World 的附属数据目录（媒体等），**与游戏本体目录同级**、不放在游戏目录里。
+     * MoeShelf 的附属数据目录（媒体等），**与游戏本体目录同级**、不放在游戏目录里。
      *
      * 理由：游戏本体要保持原样，多塞任何文件都可能触发引擎异常；
      * 同级目录又能保证「删游戏时附属数据跟着一起处理」。
-     * 形如 ~/galworld/games/sample-game.meta/media/。
+     * 形如 ~/moeshelf/games/sample-game.meta/media/。
      */
     public Path gameMetaDir(String id) {
         return gamesDir().resolve(id + ".meta");

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - Wine 前缀的中文字体兜底（幂等）
+# MoeShelf - Wine 前缀的中文字体兜底（幂等）
 # 用法：wine-fonts.sh <wineprefix> [中文字体文件]
 #
 # 为什么需要:
@@ -26,12 +26,20 @@ set -euo pipefail
 
 PREFIX="${1:?usage: wine-fonts.sh <wineprefix> [cjk-font]}"
 SRC="${2:-/usr/share/fonts/truetype/wqy/wqy-microhei.ttc}"
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
 
 [[ -d "$PREFIX" ]] || { echo "[wine-fonts] 前缀不存在：$PREFIX" >&2; exit 1; }
 
 FONTS="$PREFIX/drive_c/windows/Fonts"
-STAMP="$PREFIX/.galworld-fonts-v1"
+STAMP="$PREFIX/.moeshelf-fonts-v1"
 USERREG="$PREFIX/user.reg"
 
 log() { echo "[wine-fonts] $*"; }
@@ -47,7 +55,7 @@ if [[ -f "$STAMP" && -f "$FONTS/tahoma.ttf" && -f "$FONTS/ms_shell_dlg.ttf" \
 fi
 
 # ---- 1. 生成 family 名被改写的字体 ----
-PY="$GALROOT/venv/bin/python"
+PY="$MOESHELFROOT/venv/bin/python"
 if [[ -x "$PY" ]] && "$PY" -c 'import fontTools' >/dev/null 2>&1 && [[ -f "$SRC" ]]; then
   "$PY" - "$SRC" "$FONTS" <<'PY'
 import sys

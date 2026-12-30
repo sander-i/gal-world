@@ -18,15 +18,15 @@ grep -oE "winealsa|winepulse|winecoreaudio|libasound|libpulse" /proc/$PID/maps 2
 echo
 echo "########## winealsa 枚举结果（服务进程实时） ##########"
 echo "--- winealsa devices 注册表:"
-WINEPREFIX="$HOME/galworld/games/sample-game/wineprefix" wine reg query \
+WINEPREFIX="$HOME/moeshelf/games/sample-game/wineprefix" wine reg query \
   "HKCU\\Software\\Wine\\Drivers\\winealsa.drv\\devices" 2>&1 | head -8
 
 echo
 echo "########## 该 prefix 的 ALSA 配置内容 ##########"
-cat "$HOME/galworld/data/alsa-sample-game.conf"
+cat "$HOME/moeshelf/data/alsa-sample-game.conf"
 
 echo
 echo "########## 用这个配置枚举设备（用户态复现） ##########"
-ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-sample-game.conf" aplay -L 2>&1 | head -10
+ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-sample-game.conf" aplay -L 2>&1 | head -10
 echo "--- 直接打开 default:"
-ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-sample-game.conf" timeout 2 aplay -D default -f S16_LE -r 44100 -c 2 /dev/zero 2>&1 | head -3
+ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-sample-game.conf" timeout 2 aplay -D default -f S16_LE -r 44100 -c 2 /dev/zero 2>&1 | head -3

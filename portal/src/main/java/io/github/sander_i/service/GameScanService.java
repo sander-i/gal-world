@@ -24,7 +24,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 /**
- * 从 {@code ~/galworld/games/<id>/game.env} 同步游戏注册表到数据库。
+ * 从 {@code ~/moeshelf/games/<id>/game.env} 同步游戏注册表到数据库。
  *
  * game.env 是运行时参数的唯一真相；本服务负责把它投影进 DB，
  * 并保留 DB 独有的元数据（简介、封面），不会用文件覆盖它们。
@@ -94,7 +94,7 @@ public class GameScanService {
         Set<String> onDisk = new java.util.HashSet<>();
         try (Stream<Path> entries = Files.list(dir)) {
             entries.filter(Files::isDirectory)
-                    // <id>.meta 是 Gal World 的附属数据目录，不是游戏
+                    // <id>.meta 是 MoeShelf 的附属数据目录，不是游戏
                     .filter(d -> !d.getFileName().toString().endsWith(".meta"))
                     .map(d -> d.resolve("game.env"))
                     .filter(Files::isRegularFile)

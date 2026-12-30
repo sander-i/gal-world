@@ -90,6 +90,13 @@
   --shadow: 0 10px 30px color-mix(in srgb, #000 45%, transparent);
   --shadow-lg: 0 14px 34px color-mix(in srgb, #000 55%, transparent);
   --card-min: 250px;
+  /* 移动端底部导航高度。tabbar 自身与主容器预留空间都读它，
+     改一处即可让两者同步；安全区由 env(safe-area-inset-bottom) 另外叠加。 */
+  --tabbar-h: 56px;
+  /* 主容器左右内边距。桌面与移动端不同档，视图里需要「铺满视口」的元素
+     （如列表页吸顶顶栏）用 margin-inline: calc(var(--shell-pad-x) * -1) 抵消，
+     不要再各自硬编码 24px / 14px——那样改基座时会静默错位。 */
+  --shell-pad-x: 24px;
 }
 
 * { box-sizing: border-box; }
@@ -168,7 +175,7 @@ a:focus-visible,
 .shell {
   max-width: 1416px;   /* 原 1180px，加宽 20% */
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 var(--shell-pad-x);
 }
 
 /* 顶栏 */
@@ -185,6 +192,9 @@ a:focus-visible,
   font-size: 20px;
   letter-spacing: .16em;
   font-weight: 600;
+  /* 手机横屏（796px）顶栏入口多，不锁定则品牌折成两行、顶栏翻倍高 */
+  white-space: nowrap;
+  flex: none;
 }
 
 .brand em {
@@ -3915,3 +3925,205 @@ tr[draggable="true"]:active { cursor: grabbing; }
   /* 一并关掉进场与呼吸；animation: none 同时清掉 --i 延迟，这正是期望 */
   .page-skeleton.active .sk { animation: none; }
 }
+
+/* ==========================================================================
+ * 移动端全局基座（MOBILE-PLAN §6.1）
+ *
+ * 这一段集中放「跨页面」的移动端规则：禁下拉刷新、触控目标尺寸、底部
+ * tabbar 占位、安全区。页面自己的窄屏布局仍写在各自小节旁的
+ * @media (max-width: 700px) 里（detail / hero / i18n-field 等），
+ * 那些改动跟着对应模块走，不搬到这里以免读者找不到。
+ *
+ * 断点 700px 与 src/mobile.js 的 MOBILE_BREAKPOINT、index.html 的骨架
+ * 规则三处一致，改一处要同时改另外两处。
+ * ========================================================================== */
+@media (max-width: 700px) {
+  /*
+   * 下拉刷新：移动端浏览器在页面顶部下拉会整页刷新，游玩页里误触等于断线。
+   * 只关 y 轴——横向 overscroll 还要留给横向滚动的 chip 行做回弹。
+   * 加在 html/body 上而不是 .shell：滚动容器是视口本身。
+   */
+  html, body {
+    overscroll-behavior-y: none;
+    /* 点按不闪灰块：深色主题下灰块尤其脏，且 tab 切换本来就有高亮反馈 */
+    -webkit-tap-highlight-color: transparent;
+    /* 双击不缩放：连续点两次按钮不该把页面放大；长按菜单留给具体元素自己关 */
+    touch-action: manipulation;
+  }
+
+  /*
+   * 横向溢出：这里刻意不写 body { overflow-x: hidden }。
+   * 全站有两处 position: sticky（.list-fixed、.settings-nav），
+   * 给 body 加 overflow-x 会把它变成新的滚动容器/裁剪上下文，
+   * 吸顶元素在部分移动浏览器上会直接失效。改为约束真正会撑宽的内容：
+   * 主容器不超出视口，媒体类元素按容器宽度收缩。
+   */
+  .shell {
+    --shell-pad-x: 14px;
+    padding-left: var(--shell-pad-x);
+    padding-right: var(--shell-pad-x);
+    max-width: 100%;
+    /* tabbar 是 fixed 的，不占文档流；主容器自己留出底部空间，
+       否则最后一张卡片会被压住。安全区（刘海/手势条）叠加在内。 */
+    padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
+
+  img, video, iframe { max-width: 100%; }
+
+  /*
+   * 触控目标：.btn 的 md 档只有 34px，拇指点按容易擦到相邻按钮。
+   * 这里把「非主动作」的 .btn 抬到 lg（40px）——主动作本来就是 lg，
+   * 同排不会出现 6px 高差（AGENTS.md 里记的那个历史 bug）。
+   * .compact 保持 sm：它只出现在桌面维护页，那些页在移动端已被
+   * router.js 拦到 /desktop-only，不会渲染。
+   */
+  .btn {
+    height: var(--ctl-h-lg);
+    font-size: var(--ctl-fs-lg);
+  }
+  /* .btn.primary.sm 的特异性(0,3,0)高于 .btn.sm(0,2,0)，必须单独抬，
+     否则同排的「主按钮 sm」仍是 34px，与旁边的 .btn 差 6px */
+  .btn.sm,
+  .btn.primary.sm { height: var(--ctl-h-lg); }
+
+  /* 顶栏在窄屏收紧（与 index.html 首屏骨架的规则对齐）：
+     导航入口由底部 tabbar 承担，具体哪些入口收起由各视图自己决定
+     （LibraryView / GameListView 另有移动端改动），这里只统一尺寸。 */
+  .topbar { gap: 10px; padding: 16px 0 12px; margin-bottom: 22px; }
+  .topbar .ghost-btn { height: var(--ctl-h-lg); padding: 0 12px; }
+
+  /*
+   * 分段选择器与设置目录：桌面是 28 / 34px，手机上是移动端唯一可见的
+   * 语言、主题、设置分组入口，也要满足 40px 触控目标。
+   */
+  .seg button,
+  .settings-nav button { height: var(--ctl-h-lg); }
+
+  /* 文本型操作、输入框与灯箱关闭键同样要满足 40px 触控目标 */
+  .link-btn { min-height: var(--ctl-h-lg); }
+  .ghost-btn { min-height: var(--ctl-h-lg); }
+  .input,
+  .search { height: var(--ctl-h-lg); }
+  .ml-close { width: var(--ctl-h-lg); height: var(--ctl-h-lg); }
+  .theme-editor input[type="color"] { min-height: var(--ctl-h-lg); }
+
+  /*
+   * 列表页在移动端固定紧凑档，而紧凑档的规则会把整行 .card-meta（分辨率+时长）
+   * 一起隐藏。分辨率由 GameCard 自己隐藏，累积游玩时长要保留——
+   * 这里用更高的特异性把整行放出来，只让 .card-res 消失。
+   */
+  .grid[data-density="compact"] .card-meta { display: block; }
+}
+
+/*
+ * 手机横屏（粗指针 + 矮视口）。
+ *
+ * 宽度断点仍按 700px 走桌面布局是刻意的：横屏 796px 用两列/三列确实更合适，
+ * 不做整站移动壳。但触控目标不能因为「宽度像桌面」就缩回 28/34px——
+ * 手指还是手指。方向锁只在游玩页全屏时才有用，非游玩页只能这样补。
+ */
+@media (pointer: coarse) and (max-height: 500px) {
+  .btn,
+  .btn.sm,
+  .btn.primary.sm { height: var(--ctl-h-lg); }
+  .seg button,
+  .settings-nav button,
+  .mini-btn,
+  .tag-chip,
+  .filter-collapse { height: var(--ctl-h-lg); }
+  /* 横屏手机也有底部 tabbar（App.vue 按 isPhoneLayout 渲染），主容器要留出空间 */
+  .shell { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+}
+
+/* ---------- 底部 tabbar（MobileTabBar.vue） ---------- */
+/*
+ * 只在窄屏存在（组件由 App.vue 按 isMobile 渲染）。固定定位 + 半透明底：
+ * 滚动时内容从下面穿过，用 backdrop-filter 压一层毛玻璃，避免纯色条
+ * 在卡片之间切出一道硬边。
+ */
+.mobile-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  display: flex;
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  /* 横屏时左右刘海/手势区会压住首尾两个 tab，同样要留安全区 */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  background: var(--glass-bg);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+}
+
+.mobile-tab {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  /* 触控目标 ≥ 44px：tabbar 本身 56px，这里显式兜底，防止改高度时掉下去 */
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .02em;
+  transition: color .15s;
+}
+
+.mobile-tab.active { color: var(--accent); }
+
+.mobile-tab-icon { font-size: 18px; line-height: 1; }
+
+.mobile-tab-label { line-height: 1.2; }
+
+/*
+ * 关闭横幅（ClosingBanner）固定贴底 18px，窄屏会被 tabbar 压住一半——
+ * 它正好在「从游玩页退回列表、等待游戏存盘退出」时出现，那时 tabbar 是可见的。
+ * 组件用的是 scoped 样式（.closing-banner[data-v-*]，特异性 0,2,0），
+ * 这里加 #app 前缀（1,1,0）才能稳定压过它，而不必用 !important。
+ * 只在窄屏生效，桌面端保持组件里的原值。
+ */
+@media (max-width: 700px) {
+  #app .closing-banner {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
+  }
+}
+
+/* 数量角标：压在图标的右上角，不进布局 */
+.mobile-tab-badge {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  margin-left: 8px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10px;
+  line-height: 17px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 仅桌面端提示页（DesktopOnlyView.vue） ---------- */
+.desktop-only-panel {
+  max-width: 560px;
+  margin: 10vh auto 0;
+  text-align: center;
+}
+
+.desktop-only-panel h1 {
+  margin: 0 0 10px;
+  font-size: 20px;
+  letter-spacing: .02em;
+}
+
+.desktop-only-panel .muted-sm { margin: 0 0 20px; line-height: 1.7; }
+
+.desktop-only-panel .actions { justify-content: center; }

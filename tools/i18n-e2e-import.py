@@ -15,7 +15,7 @@ FAILS = 0
 def req(path, method='GET', body=None, token=None, raw=False):
     h = {'Content-Type': 'application/json'}
     if token:
-        h['X-GalWorld-Deploy-Token'] = token
+        h['X-MoeShelf-Deploy-Token'] = token
     data = json.dumps(body, ensure_ascii=False).encode('utf-8') if body is not None else None
     r = urllib.request.Request(BASE + path, data=data, headers=h, method=method)
     try:

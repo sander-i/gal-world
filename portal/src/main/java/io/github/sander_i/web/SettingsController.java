@@ -21,6 +21,8 @@ import java.util.Map;
 public class SettingsController {
 
     private final SettingsService settings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.github.sander_i.auth.AuthModuleService auth;
 
     public SettingsController(SettingsService settings) {
         this.settings = settings;
@@ -30,11 +32,14 @@ public class SettingsController {
     public ResponseEntity<Map<String, String>> get(
             @org.springframework.web.bind.annotation.RequestHeader(
                     name = "If-None-Match", required = false) String ifNoneMatch) {
-        Map<String, String> all = settings.all();
+        Map<String, String> all = new java.util.LinkedHashMap<>(settings.all());
+        if (auth != null) {
+            all.put(SettingsService.KEY_AUTH_ENABLED, Boolean.toString(auth.enabled()));
+            all.put("authModuleStatus", auth.status());
+        }
         String etag = ETags.of(all);
-        var cache = org.springframework.http.CacheControl
-                .maxAge(java.time.Duration.ofSeconds(30)).cachePrivate();
-        // 低频变化：允许浏览器私有缓存 30 秒，命中时只回 304 不传 body
+        var cache = auth != null && auth.enabled() ? org.springframework.http.CacheControl.noStore()
+                : org.springframework.http.CacheControl.maxAge(java.time.Duration.ofSeconds(30)).cachePrivate();
         if (ETags.matches(etag, ifNoneMatch)) {
             return ResponseEntity.status(304).eTag(etag).cacheControl(cache).build();
         }

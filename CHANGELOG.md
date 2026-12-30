@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+### 新增
+
+- Linux 可选登录模块，支持管理员创建账号、共享游戏库、记住我轮换和部署令牌恢复。
+  未启用时无需额外进程。启用后，API、串流代理和 WebSocket 握手校验登录会话。
+- 后台管理支持安装、启用、禁用和卸载独立登录模块，可从同版本 Release 或本地离线包安装。
+  `bash deploy/release.sh --auth-only` 单独生成离线包。Windows 显示暂不支持。
+- 登录模块支持远程发布源、指定路径和服务器包路径三种安装来源，提供包路径时先校验再移入指定目录；
+  支持覆盖安装（启用中模块自动重启并保持启用），安装或卸载后可即时刷新状态与探活。
+- 首次启用且没有账号时直接显示管理员初始化表单。已有账号时登录页只提供登录功能。
+- 初始管理员不能被禁用或删除。个人偏好按账号保存，游戏库与运维设置仍由全站共享。
+- 每个账号首次启动游戏时从导入备份初始化独立存档，缺少备份时从空白进度开始。
+  同一游戏同时只允许一个账号游玩，关闭后保留个人进度和未登录模式的旧存档。
+
+### 改进
+
+- 项目全面更名为 MoeShelf：显示名、命令行、jar、systemd 单元、计划任务、防火墙规则、
+  目录（`~/moeshelf`）、环境变量（`MOESHELF_*`）、Cookie 与请求头统一新名。
+- 旧版名称安装提供迁移路径：`deploy.sh` / `install.ps1` 自动迁移旧目录、配置、jar、
+  H2 数据库、证书与单元/任务，Java 与浏览器保留旧环境变量、旧存储键和旧 Cookie 回退。
+  旧版 0.1.0 内置更新器只认旧资产名，需先运行新版部署脚本或手工换包。
+
 ## [0.1.0] - 2026-11-21
 
 本版重做游玩画质链路：播放页不再按整块画布等比缩放，而是按游戏主窗口矩形裁剪；
@@ -167,7 +188,7 @@ JDK 自动升级豁免与窗口自动放大。
 ### 修复
 
 - **一键部署补上运维脚本**：新增「部署门户运维脚本」步骤，`updater.sh` / `backup.sh` /
-  `galworld` / `gen-stream-cert.sh` 随 jar 落盘到 `~/galworld/bin/`。以前这些脚本只能靠
+  `moeshelf` / `gen-stream-cert.sh` 随 jar 落盘到 `~/moeshelf/bin/`。以前这些脚本只能靠
   开发机的 `deploy/portal-deploy.sh` 推送，按 README 新装的机器上缺 `updater.sh`，
   点「检查更新」会直接报“更新器不存在”
 - `tools/diagnostics/persist-audit.sh` 的 `loginctl show-user <user>` 占位符导致 bash 语法错误，
@@ -200,9 +221,9 @@ JDK 自动升级豁免与窗口自动放大。
 见 `README.md` 的「已知限制」：Wine 下 4:3 渲染、无 GPU 时软渲染 + 软编码、
 Wine 自绘标题栏、必须走 HTTPS、Windows 冒烟检查覆盖面小于 Linux。
 
-[Unreleased]: https://gitee.com/sander-o/gal-world/compare/v0.1.0...master
-[0.1.0]: https://gitee.com/sander-o/gal-world/releases/tag/v0.1.0
-[0.0.4]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.4
-[0.0.3]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.3
-[0.0.2]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.2
-[0.0.1]: https://gitee.com/sander-o/gal-world/releases/tag/v0.0.1
+[Unreleased]: https://github.com/sander-i/moeshelf/compare/v0.1.0...master
+[0.1.0]: https://github.com/sander-i/moeshelf/releases/tag/v0.1.0
+[0.0.4]: https://github.com/sander-i/moeshelf/releases/tag/v0.0.4
+[0.0.3]: https://github.com/sander-i/moeshelf/releases/tag/v0.0.3
+[0.0.2]: https://github.com/sander-i/moeshelf/releases/tag/v0.0.2
+[0.0.1]: https://github.com/sander-i/moeshelf/releases/tag/v0.0.1

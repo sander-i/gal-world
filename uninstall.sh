@@ -2,37 +2,37 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World —— 彻底卸载脚本（与 deploy.sh 同级）
+# MoeShelf —— 彻底卸载脚本（与 deploy.sh 同级）
 #
 # 与后台「一键卸载环境」的区别：页面的卸载只清到「门户还能跑」，方便切换环境；
 # 这个脚本是连门户一起销毁，机器回到装之前的裸状态。
 #
 # 用法:
-#   ./uninstall.sh [--root ~/galworld] [--unit galworld-portal] [--port 8088]
+#   ./uninstall.sh [--root ~/moeshelf] [--unit moeshelf-portal] [--port 8088]
 #                  [--yes] [--dry-run] [--keep-packages] [--keep-data]
 #
 #   --dry-run        只打印将要执行的动作，不做任何修改
 #   --yes            跳过交互确认（用于脚本化；确认词见下）
 #   --keep-packages  保留系统包与 i386 架构（默认全部 purge）
-#   --keep-data      保留 ~/galworld/data（数据库、证书、日志）与 games
+#   --keep-data      保留 ~/moeshelf/data（数据库、证书、日志）与 games
 #
 # 删除范围（默认全量）：
 #   1. 门户 / 音频 / 游戏 systemd 用户单元，正在跑的游戏进程
-#   2. ~/galworld 整个目录（含游戏与存档）、~/.config/galworld（元件仓库账号）
-#   3. 安装时上传到 ~ 的 gal-world-portal.jar / deploy.sh / deploy-run*.log
+#   2. ~/moeshelf 整个目录（含游戏与存档）、~/.config/moeshelf（元件仓库账号）
+#   3. 安装时上传到 ~ 的 moeshelf-portal.jar / deploy.sh / deploy-run*.log
 #   4. snd-aloop 加载项、audio 组关系、linger
 #   5. xvfb / PulseAudio / python3-venv / 中文字体 / 全部 i386 包，撤销 i386 架构
 #   6. ufw 里 deploy.sh 放过行的门户端口
-#   7. 提权入口 /usr/local/sbin/galworld-sudo 与 /etc/sudoers.d/galworld-deploy
+#   7. 提权入口 /usr/local/sbin/moeshelf-sudo 与 /etc/sudoers.d/moeshelf-deploy
 #
 # 不可逆：第 2 步会删掉 games/ 与存档。脚本默认要求手工输入「销毁」两个字确认。
 # 清理干净后脚本会删除自身；还有残留时保留，方便重跑排查。
 
 set -euo pipefail
 
-ROOT="${GALWORLD_ROOT:-$HOME/galworld}"
-UNIT="${GALWORLD_UNIT:-galworld-portal}"
-PORT="${GALWORLD_PORTAL_PORT:-8088}"
+ROOT="${MOESHELF_ROOT:-$HOME/moeshelf}"
+UNIT="${MOESHELF_UNIT:-moeshelf-portal}"
+PORT="${MOESHELF_PORTAL_PORT:-8088}"
 DRY=0
 YES=0
 KEEP_PACKAGES=0
@@ -85,7 +85,7 @@ fi
 
 # ---------- 2. 停服务与进程 ----------
 say "停止门户与游戏会话"
-for u in "$UNIT" galworld-pulse "galworld-game@*.service"; do
+for u in "$UNIT" moeshelf-pulse "moeshelf-game@*.service"; do
   if [[ "$DRY" -eq 1 ]]; then
     step "systemctl --user stop/disable $u"
   else
@@ -103,8 +103,8 @@ step "结束 run-game.sh / selkies / Xvfb 残留进程"
 # ---------- 3. 删单元文件 ----------
 say "删除 systemd 用户单元"
 for f in "$HOME/.config/systemd/user/$UNIT.service" \
-         "$HOME/.config/systemd/user/galworld-pulse.service" \
-         "$HOME/.config/systemd/user/galworld-game@.service"; do
+         "$HOME/.config/systemd/user/moeshelf-pulse.service" \
+         "$HOME/.config/systemd/user/moeshelf-game@.service"; do
   if [[ -e "$f" || "$DRY" -eq 1 ]]; then
     step "rm -f $f"
     [[ "$DRY" -eq 1 ]] || rm -f "$f"
@@ -128,11 +128,11 @@ else
   step "rm -rf $ROOT"
   [[ "$DRY" -eq 1 ]] || rm -rf "$ROOT"
 fi
-step "rm -rf $HOME/.config/galworld"
-[[ "$DRY" -eq 1 ]] || rm -rf "$HOME/.config/galworld"
+step "rm -rf $HOME/.config/moeshelf"
+[[ "$DRY" -eq 1 ]] || rm -rf "$HOME/.config/moeshelf"
 
 say "删除安装时上传的临时文件"
-for f in "$HOME/gal-world-portal.jar" "$HOME/deploy.sh"; do
+for f in "$HOME/moeshelf-portal.jar" "$HOME/deploy.sh"; do
   if [[ -e "$f" ]]; then
     step "rm -f $f"
     [[ "$DRY" -eq 1 ]] || rm -f "$f"
@@ -191,11 +191,11 @@ fi
 
 # ---------- 6. 删提权入口（最后做，删完就没有免密路径了） ----------
 say "删除提权入口"
-step "sudo rm -f /etc/sudoers.d/galworld-deploy"
-step "sudo rm -f /usr/local/sbin/galworld-sudo"
+step "sudo rm -f /etc/sudoers.d/moeshelf-deploy"
+step "sudo rm -f /usr/local/sbin/moeshelf-sudo"
 if [[ "$DRY" -eq 0 ]]; then
-  "${SUDO[@]}" rm -f /etc/sudoers.d/galworld-deploy
-  "${SUDO[@]}" rm -f /usr/local/sbin/galworld-sudo
+  "${SUDO[@]}" rm -f /etc/sudoers.d/moeshelf-deploy
+  "${SUDO[@]}" rm -f /usr/local/sbin/moeshelf-sudo
 fi
 
 # ---------- 7. 校验 ----------
@@ -214,19 +214,19 @@ check_absent() {
   return 0
 }
 [[ "$KEEP_DATA" -eq 1 ]] || check_absent "$ROOT"
-check_absent "$HOME/.config/galworld"
+check_absent "$HOME/.config/moeshelf"
 check_absent "$HOME/.config/systemd/user/$UNIT.service"
-check_absent "$HOME/.config/systemd/user/galworld-pulse.service"
-check_absent "$HOME/.config/systemd/user/galworld-game@.service"
-check_absent "/usr/local/sbin/galworld-sudo"
-check_absent "/etc/sudoers.d/galworld-deploy"
+check_absent "$HOME/.config/systemd/user/moeshelf-pulse.service"
+check_absent "$HOME/.config/systemd/user/moeshelf-game@.service"
+check_absent "/usr/local/sbin/moeshelf-sudo"
+check_absent "/etc/sudoers.d/moeshelf-deploy"
 
 systemctl --user is-active "$UNIT" >/dev/null 2>&1 && { echo "   门户仍在运行"; left=1; }
 if [[ "$KEEP_PACKAGES" -eq 0 ]] && dpkg --print-foreign-architectures 2>/dev/null | grep -qx i386; then
   echo "   i386 架构仍在"; left=1
 fi
 if [[ "$left" -eq 0 ]]; then
-  echo "   无残留：gal-world 已从本机彻底移除"
+  echo "   无残留：moeshelf 已从本机彻底移除"
   # 自删只在清干净时做：还有残留时保留脚本，方便重跑排查
   SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
   if [[ -f "$SELF" ]]; then

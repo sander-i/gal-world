@@ -24,7 +24,7 @@ class GameImportControllerTest {
     private GameImportService service() {
         GameImportService service = mock(GameImportService.class);
         when(service.candidates()).thenReturn(new GameImportService.Candidates(
-                "/root/galworld/games", true, List.of(), List.of()));
+                "/root/moeshelf/games", true, List.of(), List.of()));
         when(service.start(anyString(), anyString(), anyString(), any(), any(), any(), any(), any()))
                 .thenReturn(new GameImportService.StartResult("gi-1", "sample-game", null));
         when(service.snapshot("gi-1")).thenReturn(new GameImportService.RunSnapshot(

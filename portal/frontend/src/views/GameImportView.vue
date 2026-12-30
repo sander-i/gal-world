@@ -282,7 +282,7 @@ onBeforeUnmount(() => {
       <div class="import-divider"><span>{{ t("或选择服务器上已有目录") }}</span></div>
 
       <p class="import-note">
-        {{ t("已经用 scp/sftp 传到服务器") }}<code>{{ t("~/galworld/games/&lt;目录名&gt;/") }}</code> {{ t("的游戏，点「重新扫描」后直接在下方选择。") }}</p>
+        {{ t("已经用 scp/sftp 传到服务器") }}<code>{{ t("~/moeshelf/games/&lt;目录名&gt;/") }}</code> {{ t("的游戏，点「重新扫描」后直接在下方选择。") }}</p>
       <div class="import-actions">
         <button class="btn" :disabled="loading" @click="loadCandidates">{{ t("重新扫描") }}</button>
       </div>

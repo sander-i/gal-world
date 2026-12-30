@@ -41,7 +41,7 @@ public class SystemdSessionManager implements SessionManager {
     private final CommandRunner runner;
 
     /**
-     * 显式配置的串流地址（galworld.stream-url）。
+     * 显式配置的串流地址（moeshelf.stream-url）。
      *
      * Linux 的 Selkies 是每游戏一个端口，通常不需要配；配了就用它，
      * 例如门户在反向代理后面、对外端口与游戏端口不在同一个域名下。
@@ -59,7 +59,16 @@ public class SystemdSessionManager implements SessionManager {
     }
 
     public String unitName(String gameId) {
-        return "galworld-game@" + gameId + ".service";
+        return unitPrefix() + gameId + ".service";
+    }
+
+    /** 旧版安装使用 galworld-game@；新单元文件还没装上时继续控制旧单元。 */
+    private String unitPrefix() {
+        Path newUnit = Path.of(System.getProperty("user.home"), ".config", "systemd", "user",
+                "moeshelf-game@.service");
+        Path legacyUnit = Path.of(System.getProperty("user.home"), ".config", "systemd", "user",
+                "galworld-game@.service");
+        return !Files.exists(newUnit) && Files.exists(legacyUnit) ? "galworld-game@" : "moeshelf-game@";
     }
 
     @Override
@@ -98,6 +107,12 @@ public class SystemdSessionManager implements SessionManager {
         return out;
     }
 
+    SessionService.SessionStatus freshStatus(String gameId, int port) {
+        if (!available()) return status(gameId, port);
+        String state = systemctl("is-active", unitName(gameId)).strip().toLowerCase(Locale.ROOT);
+        return statusFrom(gameId, port, state);
+    }
+
     private SessionService.SessionStatus statusFrom(String gameId, int port, String value) {
         SessionService.State state = switch (value) {
             case "active" -> SessionService.State.RUNNING;
@@ -106,7 +121,7 @@ public class SystemdSessionManager implements SessionManager {
             default -> SessionService.State.UNKNOWN;
         };
         // 不在这里拼主机名：服务端不知道用户是从哪个地址访问门户的
-        // （用 GALWORLD_HOST 猜，没配就落到 localhost，浏览器会去连自己）。
+        // （用 MOESHELF_HOST 猜，没配就落到 localhost，浏览器会去连自己）。
         // 返回 null 让前端用「当前页面主机名 + 游戏端口」拼，与 Windows 侧一致。
         String url = state == SessionService.State.RUNNING
                 ? streamBaseUrl(port) : null;
@@ -135,8 +150,9 @@ public class SystemdSessionManager implements SessionManager {
         if (cached != null && now - unitStatesAt < UNITS_TTL_MS) {
             return cached;
         }
+        String prefix = unitPrefix();
         CommandRunner.Result r = runner.exec(List.of("systemctl", "--user", "list-units",
-                "galworld-game@*", "--all", "--no-legend", "--plain"), SYSTEMCTL_TIMEOUT);
+                prefix + "*", "--all", "--no-legend", "--plain"), SYSTEMCTL_TIMEOUT);
         if (r == null || !r.ok()) {
             // 查询失败：有旧值先用旧值，没有就让调用方退回逐条 is-active
             return cached;
@@ -144,7 +160,7 @@ public class SystemdSessionManager implements SessionManager {
         Map<String, String> fresh = new HashMap<>();
         for (String line : r.output().split("\n")) {
             String[] f = line.trim().split("\\s+");
-            if (f.length >= 3 && f[0].startsWith("galworld-game@")) {
+            if (f.length >= 3 && f[0].startsWith(prefix)) {
                 fresh.put(f[0], f[2]);
             }
         }

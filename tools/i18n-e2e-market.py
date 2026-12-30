@@ -43,7 +43,7 @@ def main():
     def req(path, method='GET', body=None, auth=False, raw=False):
         h = {'Content-Type': 'application/json'}
         if auth:
-            h['X-GalWorld-Deploy-Token'] = token
+            h['X-MoeShelf-Deploy-Token'] = token
         data = json.dumps(body, ensure_ascii=False).encode('utf-8') if body is not None else None
         r = urllib.request.Request(base + path, data=data, headers=h, method=method)
         try:
@@ -132,7 +132,7 @@ def main():
 
     # 8) 请求头语言影响后端异常文案
     def err_for(locale):
-        h = {'X-GalWorld-Locale': locale}
+        h = {'X-MoeShelf-Locale': locale}
         r = urllib.request.Request(base + '/api/admin/settings', headers=h)
         try:
             urllib.request.urlopen(r, context=ctx, timeout=15)

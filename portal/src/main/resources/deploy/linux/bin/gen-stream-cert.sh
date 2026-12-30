@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 生成 Selkies 用的自签证书
+# MoeShelf - 生成 Selkies 用的自签证书
 #
-# 用法: gen-stream-cert.sh [--force] [--extra-ip <server-ip>] [--extra-dns galworld.local]
+# 用法: gen-stream-cert.sh [--force] [--extra-ip <server-ip>] [--extra-dns moeshelf.local]
 #
 # 为什么要这个脚本：
 #   Selkies 的串流强制 HTTPS，门户通过反向代理连它（目标写死 127.0.0.1）。
@@ -13,18 +13,26 @@
 #   每次换机器都要有人记得加，所以固化成脚本。
 #
 # 产出:
-#   $GALROOT/data/certs/server.crt   证书（含 SAN: 127.0.0.1, localhost, 本机名, 额外项）
-#   $GALROOT/data/certs/server.key   私钥（600）
+#   $MOESHELFROOT/data/certs/server.crt   证书（含 SAN: 127.0.0.1, localhost, 本机名, 额外项）
+#   $MOESHELFROOT/data/certs/server.key   私钥（600）
 #
 # 幂等：证书存在且未加 --force 时直接退出。
 
 set -euo pipefail
 
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
-CERT_DIR="$GALROOT/data/certs"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
+CERT_DIR="$MOESHELFROOT/data/certs"
 CRT="$CERT_DIR/server.crt"
 KEY="$CERT_DIR/server.key"
-DAYS="${GALWORLD_CERT_DAYS:-3650}"
+DAYS="${MOESHELF_CERT_DAYS:-${GALWORLD_CERT_DAYS:-3650}}"
 FORCE=0
 EXTRA_IPS=()
 EXTRA_DNS=()
@@ -68,7 +76,7 @@ echo "  SAN: $SAN"
 
 openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout "$KEY" -out "$CRT" -days "$DAYS" \
-  -subj "/CN=galworld.local/O=Gal World" \
+  -subj "/CN=moeshelf.local/O=MoeShelf" \
   -addext "subjectAltName=$SAN" >/dev/null 2>&1
 
 chmod 600 "$KEY"

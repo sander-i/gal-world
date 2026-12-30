@@ -5,7 +5,7 @@
 
 import { t } from './i18n.js'
 
-export const THEME_STORAGE_KEY = 'galworld.theme'
+export const THEME_STORAGE_KEY = 'moeshelf.theme'
 
 const BASE_VARS = {
   '--radius': '10px',

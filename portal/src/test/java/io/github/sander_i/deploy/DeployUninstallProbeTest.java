@@ -24,13 +24,13 @@ class DeployUninstallProbeTest {
 
     @AfterEach
     void clearProperty() {
-        System.clearProperty("galworld.deploy.unit-dir");
+        System.clearProperty("moeshelf.deploy.unit-dir");
     }
 
     @Test
     void linUninstallIsReadyOnlyWhenRuntimeFilesAreGone() throws Exception {
         Path units = root.resolve("units");
-        System.setProperty("galworld.deploy.unit-dir", units.toString());
+        System.setProperty("moeshelf.deploy.unit-dir", units.toString());
         DeployProbes probes = new DeployProbes(new PathConfig(root.toString()), new CommandRunner());
 
         assertEquals(ProbeState.READY, probes.probe("lin.uninstall", Map.of()));
@@ -49,9 +49,9 @@ class DeployUninstallProbeTest {
         Files.delete(root.resolve("bin/pulse-daemon.sh"));
 
         Files.createDirectories(units);
-        Files.writeString(units.resolve("galworld-game@.service"), "x");
+        Files.writeString(units.resolve("moeshelf-game@.service"), "x");
         assertEquals(ProbeState.NOT_READY, probes.probe("lin.uninstall", Map.of()));
-        Files.delete(units.resolve("galworld-game@.service"));
+        Files.delete(units.resolve("moeshelf-game@.service"));
 
         assertEquals(ProbeState.READY, probes.probe("lin.uninstall", Map.of()));
     }

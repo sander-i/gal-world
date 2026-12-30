@@ -42,6 +42,8 @@ Thumbs.db
 # 构建产物与开发期运行时数据
 /dist/
 portal/target/
+auth/target/
+portal/devdata/modules/auth/
 portal/frontend/node_modules/
 portal/frontend/dist/
 portal/src/main/resources/static/

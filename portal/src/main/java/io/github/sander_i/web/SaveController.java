@@ -5,6 +5,7 @@
 
 package io.github.sander_i.web;
 
+import io.github.sander_i.auth.CurrentUser;
 import io.github.sander_i.i18n.I18n;
 import io.github.sander_i.repo.GameRepository;
 import io.github.sander_i.service.SaveService;
@@ -62,7 +63,12 @@ public class SaveController {
     public Map<String, Object> files(@PathVariable String id,
                                      @RequestParam(defaultValue = "") String path) throws IOException {
         requireGame(id);
-        return saves.listFiles(id, path);
+        synchronized (SaveService.gameLock(id)) {
+            if (saves.owner(id) != null && !saves.owns(id, CurrentUser.accountId())) {
+                throw new IllegalStateException(I18n.t("其他账号正在游玩，请等待游戏关闭"));
+            }
+            return saves.listFiles(id, path);
+        }
     }
 
     /** 手动指定存档目录（相对游戏目录）；传空数组则回到默认约定 */
@@ -71,8 +77,13 @@ public class SaveController {
                                        @RequestBody(required = false) DirsRequest req) throws IOException {
         requireGame(id);
         List<String> dirs = req == null || req.dirs() == null ? List.of() : req.dirs();
-        return Map.of("saveDirNames", saves.setSaveDirs(id, dirs),
-                "saveDirs", saveDirLabels(id));
+        synchronized (SaveService.gameLock(id)) {
+            if (!SessionService.stopped(sessions.freshStatus(id, portOf(id))) || saves.owner(id) != null) {
+                throw new IllegalStateException(I18n.t("游戏正在运行，请先在门户停止会话再切换存档"));
+            }
+            return Map.of("saveDirNames", saves.setSaveDirs(id, dirs),
+                    "saveDirs", saveDirLabels(id));
+        }
     }
 
     public record DirsRequest(List<String> dirs) {
@@ -116,15 +127,15 @@ public class SaveController {
 
     private ResponseEntity<?> doRestore(String id, String name, boolean snapshot) throws IOException {
         requireGame(id);
-        // 游戏在跑时恢复会与写盘冲突，直接拒绝
-        var st = sessions.status(id, portOf(id));
-        if (st.state() == SessionService.State.RUNNING) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("code", "SESSION_RUNNING",
-                            "message", I18n.t("游戏正在运行，请先在门户停止会话再切换存档")));
+        synchronized (SaveService.gameLock(id)) {
+            if (!SessionService.stopped(sessions.freshStatus(id, portOf(id)))) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body(Map.of("code", "SESSION_RUNNING",
+                                "message", I18n.t("游戏正在运行，请先在门户停止会话再切换存档")));
+            }
+            SaveService.SaveArchive restored = saves.restore(id, name, snapshot);
+            return ResponseEntity.ok(state(id, Map.of("restored", restored.name())));
         }
-        SaveService.SaveArchive restored = saves.restore(id, name, snapshot);
-        return ResponseEntity.ok(state(id, Map.of("restored", restored.name())));
     }
 
     @DeleteMapping("/{name}")
@@ -161,7 +172,7 @@ public class SaveController {
                     .body(Map.of("code", "NO_ORIGINAL",
                             "message", I18n.t("没有原始存档备份，无法恢复初始状态")));
         }
-        return doRestore(id, original.name(), false);
+        return doRestore(id, original.name(), true);
     }
 
     /** 下载某份备份（tar.gz）。文件名用备份名，浏览器另存为 */

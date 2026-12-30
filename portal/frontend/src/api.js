@@ -3,7 +3,9 @@
  * Copyright (c) 2026 sander
  */
 
+import { auth, sessionFetch, refreshSession, requireLogin } from './auth.js'
 import { currentLocale, t } from './i18n.js'
+import { migrateStorage, storageKey } from './legacy-storage.js'
 
 const BASE = ''
 
@@ -11,7 +13,7 @@ const BASE = ''
  * 语言头：后端按它决定异常文案的语言（与 LocaleFilter.HEADER 一致）。
  * 所有请求都带，读写一致——报错也要跟界面同语言。
  */
-const LOCALE_HEADER = 'X-GalWorld-Locale'
+const LOCALE_HEADER = 'X-MoeShelf-Locale'
 
 /** 当前界面语言的请求头；语言未就绪时为空 */
 function localeHeader() {
@@ -20,32 +22,32 @@ function localeHeader() {
 }
 
 /** 部署接口的令牌头（与后端 DeploySecurity.HEADER 一致） */
-const DEPLOY_HEADER = 'X-GalWorld-Deploy-Token'
+const DEPLOY_HEADER = 'X-MoeShelf-Deploy-Token'
 
 /**
  * 写接口令牌（与后端 WriteSecurity.HEADER 一致）。
  *
- * 后端默认不启用保护；部署者配置 galworld.write.token 后，所有非 GET 的
+ * 后端默认不启用保护；部署者配置 moeshelf.write.token 后，所有非 GET 的
  * /api/** 都要带这个头。前端从 localStorage 读——它属于"本机访问凭据"，
  * 与后台管理用的 sessionStorage 部署令牌分开存，互不影响。
  */
-const WRITE_HEADER = 'X-GalWorld-Write-Token'
-const WRITE_STORE = 'galworld.writeToken'
+const WRITE_HEADER = 'X-MoeShelf-Write-Token'
+const WRITE_STORE = 'moeshelf.writeToken'
 
 export function getWriteToken() {
-  return localStorage.getItem(WRITE_STORE) || ''
+  return migrateStorage(WRITE_STORE, 'galworld.writeToken') || ''
 }
 
 export function setWriteToken(token) {
   const v = (token || '').trim()
-  if (v) localStorage.setItem(WRITE_STORE, v)
-  else localStorage.removeItem(WRITE_STORE)
+  if (v) localStorage.setItem(storageKey(WRITE_STORE), v)
+  else localStorage.removeItem(storageKey(WRITE_STORE))
 }
 
 /** 给写请求补上令牌头；只读请求不加，避免无谓的请求头变化 */
 function writeHeaders(extra = {}) {
   // 变量名避开 t：与 i18n 的翻译函数同名会遮蔽，后者在本文件里也有使用
-  const token = getWriteToken()
+  const token = auth.enabled ? '' : getWriteToken()
   return token ? { ...extra, [WRITE_HEADER]: token } : extra
 }
 
@@ -104,14 +106,14 @@ async function guardedFetch(input, init) {
   merged.headers = { ...localeHeader(), ...(merged.headers || {}) }
   let res
   try {
-    res = await fetch(input, merged)
+    res = await sessionFetch(input, merged)
   } catch (e) {
     // 主动取消（SSE 断开、页面卸载）不算维护
     if (e && e.name === 'AbortError') throw e
     signalMaintenance()
     throw new MaintenanceError()
   }
-  if (MAINTENANCE_STATUS.has(res.status)) {
+  if (MAINTENANCE_STATUS.has(res.status) && res.headers?.get?.('X-MoeShelf-Auth') !== 'unavailable') {
     signalMaintenance()
     throw new MaintenanceError()
   }
@@ -146,11 +148,27 @@ async function req(path, options = {}) {
     headers,
   })
   if (!res.ok) {
-    if (res.status === 403 && isWrite) {
-      throw new Error(t('写操作被拒绝：请在「后台管理」页填写或更新写接口令牌'))
+    if (res.status === 403 && isWrite && !auth.enabled) {
+      const err = new Error(t('写操作被拒绝：请在「设置」页填写或更新写接口令牌'))
+      err.status = res.status
+      throw err
     }
     const text = await res.text().catch(() => '')
-    throw new Error(`${res.status} ${res.statusText}${text ? ' — ' + text : ''}`)
+    // 消息体可能是 JSON（后端错误统一是 {message}）。取 message 比把整段
+    // JSON 塞进报错更好读；但 `${status} ${statusText}` 前缀必须保留——
+    // 有调用方靠 message.includes('403') 区分令牌错误与普通读取失败。
+    let detail = text
+    try {
+      const data = JSON.parse(text)
+      if (data && typeof data.message === 'string' && data.message) detail = data.message
+    } catch {
+      // 非 JSON，保留原文
+    }
+    const err = new Error(`${res.status} ${res.statusText}${detail ? ' — ' + detail : ''}`)
+    // 挂 status：调用方要按 409 / 403 / 410 分支处理时不必去解析消息文本
+    // （消息会按请求语言翻译，拿文本做判断并不可靠）
+    err.status = res.status
+    throw err
   }
   if (res.status === 204) return null
   return res.json()
@@ -166,7 +184,7 @@ async function req(path, options = {}) {
  * @param onProgress 可选，(0..1) => void
  * @param onXhr 可选，(xhr) => void，供调用方拿到句柄以支持取消
  */
-function uploadFile(id, kind, file, onProgress, onXhr) {
+function uploadFile(id, kind, file, onProgress, onXhr, retried = false) {
   return new Promise((resolve, reject) => {
     const form = new FormData()
     form.append('file', file)
@@ -174,7 +192,8 @@ function uploadFile(id, kind, file, onProgress, onXhr) {
     xhr.open('POST', `${BASE}/api/games/${encodeURIComponent(id)}/${kind}`)
     // 上传是写操作，同样需要写接口令牌（未启用时后端放行，头为空也不影响）
     for (const [k, v] of Object.entries(localeHeader())) xhr.setRequestHeader(k, v)
-    const wt = getWriteToken()
+    xhr.setRequestHeader('X-MoeShelf-CSRF', '1')
+    const wt = auth.enabled ? '' : getWriteToken()
     if (wt) xhr.setRequestHeader(WRITE_HEADER, wt)
     if (onXhr) onXhr(xhr)
 
@@ -184,7 +203,14 @@ function uploadFile(id, kind, file, onProgress, onXhr) {
       }
     }
 
-    xhr.onload = () => {
+    xhr.onload = async () => {
+      if (xhr.status === 401) {
+        if (!retried && await refreshSession()) {
+          resolve(uploadFile(id, kind, file, onProgress, onXhr, true))
+          return
+        }
+        requireLogin()
+      }
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText))
@@ -224,7 +250,7 @@ function uploadFile(id, kind, file, onProgress, onXhr) {
  * @param onProgress 可选，(loaded 字节) => void
  * @param onXhr 可选，(xhr) => void
  */
-function uploadChunk(uploadId, fileId, offset, blob, sha256, onProgress, onXhr) {
+function uploadChunk(uploadId, fileId, offset, blob, sha256, onProgress, onXhr, retried = false) {
   return new Promise((resolve, reject) => {
     const url = `${BASE}/api/games/import/uploads/${encodeURIComponent(uploadId)}`
       + `/files/${encodeURIComponent(fileId)}?offset=${offset}`
@@ -233,7 +259,8 @@ function uploadChunk(uploadId, fileId, offset, blob, sha256, onProgress, onXhr) 
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     if (sha256) xhr.setRequestHeader('X-Chunk-SHA256', sha256)
     for (const [k, v] of Object.entries(localeHeader())) xhr.setRequestHeader(k, v)
-    const wt = getWriteToken()
+    xhr.setRequestHeader('X-MoeShelf-CSRF', '1')
+    const wt = auth.enabled ? '' : getWriteToken()
     if (wt) xhr.setRequestHeader(WRITE_HEADER, wt)
     if (onXhr) onXhr(xhr)
 
@@ -243,7 +270,14 @@ function uploadChunk(uploadId, fileId, offset, blob, sha256, onProgress, onXhr) 
       }
     }
 
-    xhr.onload = () => {
+    xhr.onload = async () => {
+      if (xhr.status === 401) {
+        if (!retried && await refreshSession()) {
+          resolve(uploadChunk(uploadId, fileId, offset, blob, sha256, onProgress, onXhr, true))
+          return
+        }
+        requireLogin()
+      }
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText))
@@ -297,7 +331,7 @@ export const api = {
     // refresh=1：手动点击时跳过后端 5 分钟缓存，刚发布的 Release 立刻可见
     const url = BASE + '/api/update/check' + (opts.refresh ? '?refresh=1' : '')
     try {
-      res = await fetch(url, { cache: 'no-store' })
+      res = await sessionFetch(url, { cache: 'no-store' })
     } catch {
       return { ok: false, status: 0, data: null }
     }
@@ -334,6 +368,37 @@ export const api = {
     const qs = new URLSearchParams({ ids: (ids || []).join(',') })
     return req('/api/sessions?' + qs.toString())
   },
+  /**
+   * 正在运行的游戏列表（移动端底栏角标、运行中页）。
+   *
+   * 契约：返回数组（没有运行中的游戏时是空数组，不是 404），元素至少含 id。
+   * 数量直接取 length。
+   */
+  runningSessions: () => req('/api/sessions/running'),
+
+  // ---------------- 观看租约 ----------------
+  //
+  // 同一游戏同一时刻只允许一台设备串流。租约由门户签发，clientId 是本机
+  // 会话的标识（刷新不换），用来区分「同一台设备的第二次连接」与「另一台设备」。
+
+  /** 申请租约：已被其它设备占用时后端回 409（err.status） */
+  acquireViewLease: (id, clientId) =>
+    req(`/api/games/${encodeURIComponent(id)}/view/lease`, {
+      method: 'POST',
+      body: JSON.stringify({ clientId }),
+    }),
+  /** 续租：游玩页心跳时调用，过期后需重新 acquire */
+  refreshViewLease: (id, clientId) =>
+    req(`/api/games/${encodeURIComponent(id)}/view/lease/refresh`, {
+      method: 'POST',
+      body: JSON.stringify({ clientId }),
+    }),
+  /** 释放租约：离开游玩页时调用，失败也不影响用户操作 */
+  releaseViewLease: (id, clientId) =>
+    req(`/api/games/${encodeURIComponent(id)}/view/lease`, {
+      method: 'DELETE',
+      body: JSON.stringify({ clientId }),
+    }),
   /** 崩溃诊断：退出码、信号、日志尾部（只读） */
   sessionDiagnostics: (id) =>
     req(`/api/games/${encodeURIComponent(id)}/session/diagnostics`),
@@ -667,12 +732,16 @@ export const api = {
 
   // ---------------- 远程更新 ----------------
 
-  /** 申请更新：confirm 必须是 `UPDATE <版本号>`，服务端会再校验一次 */
-  applyUpdate: (body) =>
-    req('/api/update/apply', { method: 'POST', body: JSON.stringify(body) }),
+  /** 申请更新：confirm 必须是 `UPDATE <版本号>`，服务端会再校验一次；需部署令牌 */
+  applyUpdate: (body, token) =>
+    req('/api/update/apply', {
+      method: 'POST',
+      headers: { [DEPLOY_HEADER]: token },
+      body: JSON.stringify(body),
+    }),
 
-  /** 更新期间 Portal 会重启，读失败属于正常现象，由调用方忽略 */
-  updateStatus: () => req('/api/update/status'),
+  /** 更新期间 Portal 会重启，读失败属于正常现象，由调用方忽略；需部署令牌 */
+  updateStatus: (token) => req('/api/update/status', { headers: { [DEPLOY_HEADER]: token } }),
 
   // ---------------- 游戏接入 ----------------
 
@@ -710,7 +779,7 @@ export const api = {
   async importRunEvents(runId, token, onEvent, signal) {
     const res = await guardedFetch(`/api/games/import/runs/${encodeURIComponent(runId)}/events`, {
       headers: {
-        ...(token ? { [WRITE_HEADER]: token } : {}),
+        ...(token && !auth.enabled ? { [WRITE_HEADER]: token } : {}),
         Accept: 'text/event-stream',
       },
       signal,
@@ -772,7 +841,7 @@ export const api = {
       `/api/games/import/uploads/${encodeURIComponent(uploadId)}/events`,
       {
         headers: {
-          ...(token ? { [WRITE_HEADER]: token } : {}),
+          ...(token && !auth.enabled ? { [WRITE_HEADER]: token } : {}),
           Accept: 'text/event-stream',
         },
         signal,

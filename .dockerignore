@@ -1,0 +1,9 @@
+.git
+.github
+demo
+docs
+node_modules
+portal/frontend/node_modules
+portal/frontend/dist
+portal/target/*
+!portal/target/moeshelf-portal-*.jar

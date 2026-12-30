@@ -1,4 +1,4 @@
-# Gal World
+# MoeShelf
 
 [English](README.md) | 简体中文
 
@@ -55,18 +55,18 @@ Web（Windows）承担。
 # 构建前端与单 jar
 cd portal/frontend && npm ci && npm run build
 cd .. && mvn -DskipTests package
-# 产物：portal/target/gal-world-portal-<version>.jar
+# 产物：portal/target/moeshelf-portal-<version>.jar
 
 # Linux：准备基础环境，然后访问 https://<host>:8088/
 ./deploy.sh
 
 # Windows（管理员 PowerShell）
-.\deploy\win\install.ps1 -Jar ..\portal\target\gal-world-portal-<version>.jar
+.\deploy\win\install.ps1 -Jar ..\portal\target\moeshelf-portal-<version>.jar
 ```
 
 必须 HTTPS：游玩页内嵌基于 WebCodecs 的串流，要求安全上下文。
 
-开发：后端在 `portal/` 下 `GALWORLD_PORTAL_PORT=8080 mvn spring-boot:run`；
+开发：后端在 `portal/` 下 `MOESHELF_PORTAL_PORT=8080 mvn spring-boot:run`；
 前端在 `portal/frontend/` 下 `npm run dev`（:5173）。测试：`mvn test`、
 `npm test && npm run check:theme`。
 
@@ -78,6 +78,18 @@ cd .. && mvn -DskipTests package
 4. 在「游戏 → 接入」导入游戏（上传压缩包 / 文件夹，或选服务器目录）。
 5. 在库卡片上启动，进入 `/play/<id>` 游玩。
 
+Linux 可选登录模块。在「后台管理」用部署令牌解锁，在「登录模块」依次点击「安装」「启用」。
+没有账号时会直接打开管理员初始化表单。已有账号时只显示登录表单。
+管理员登录后可在「用户管理」创建其他账号。初始管理员不能禁用或删除。
+所有账号共享游戏库，个人偏好、游戏进度和备份按账号隔离。首次启动每款游戏时，
+门户从导入时的原始备份创建个人存档，没有原始备份则从空白进度开始。
+同一游戏同时只允许一个账号游玩。非标准存档路径请在游玩前配置。卸载默认保留账号和存档。
+
+在仓库根目录运行 `bash deploy/release.sh --auth-only` 可单独生成
+`auth/target/moeshelf-auth-<version>.tar.gz`。可将压缩包放到服务器 `lib/auth/` 或解压到 `lib/auth/<version>/`，
+也可在「登录模块」填写服务器上的包路径由门户校验后移入；已安装后可勾选「覆盖安装」替换，
+「刷新状态」会重新读取状态并探活。离线安装和故障恢复见[登录模块配置](docs/CONFIGURATION.md#登录模块linux)。
+
 常用命令：`./deploy.sh --skip-deps`（只做基础环境）、`./uninstall.sh --dry-run`（预览删除）、
 `GITEE_TOKEN=<token> bash deploy/release.sh`（发布 Release）。
 
@@ -85,6 +97,7 @@ cd .. && mvn -DskipTests package
 
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)：环境变量与凭据文件
 - [`docs/OPERATIONS.md`](docs/OPERATIONS.md)：部署细节、卸载、更新、恢复与已知限制
+- [`docs/CONTAINER.md`](docs/CONTAINER.md)：容器部署（Dockerfile、compose、容器内一键部署步骤）
 - [`docs/PORTAL.md`](docs/PORTAL.md)：门户路由、时长口径、画面校准、媒体
 - [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md)：环境探测、Linux / Windows 部署
 - [`docs/JDK-DRIFT.md`](docs/JDK-DRIFT.md)：JDK 在线升级为何会让门户子进程失效，以及三层防护

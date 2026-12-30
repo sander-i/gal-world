@@ -33,8 +33,8 @@ class DeployCommandSafetyTest {
 
     private Map<String, String> varsFor(DeployStep step) {
         Map<String, String> v = new LinkedHashMap<>();
-        v.put("root", "/home/tester/galworld");
-        v.put("dataDir", "/home/tester/galworld/data");
+        v.put("root", "/home/tester/moeshelf");
+        v.put("dataDir", "/home/tester/moeshelf/data");
         v.put("portalPort", "8088");
         v.put("user", "tester");
         if (step.artifactId() != null && !step.artifactId().isBlank()) {
@@ -110,7 +110,7 @@ class DeployCommandSafetyTest {
     }
 
     /**
-     * 免密提权入口：每个 Linux ADMIN 步骤都必须映射到 galworld-sudo 的固定子命令，
+     * 免密提权入口：每个 Linux ADMIN 步骤都必须映射到 moeshelf-sudo 的固定子命令，
      * 否则会退回 `sudo -n sh -c` 路径——那条路要么要页面输密码，要么就得放行 sh（等于 root）。
      * 2026-11-09 按 A+D 方案落地。
      */
@@ -150,7 +150,7 @@ class DeployCommandSafetyTest {
             }
             String sub = commands.sudoSubcommand(step.command().get(0));
             assertTrue(text.contains("  " + sub + ")"),
-                    "galworld-sudo 缺子命令分支: " + sub);
+                    "moeshelf-sudo 缺子命令分支: " + sub);
             assertTrue(sudoersLine.contains(" " + sub),
                     "sudoers 白名单缺子命令: " + sub + "（" + sudoersLine + "）");
         }
@@ -180,7 +180,7 @@ class DeployCommandSafetyTest {
                     continue;
                 }
                 assertTrue(segment.contains(pkg),
-                        "galworld-sudo packages 缺包: " + pkg);
+                        "moeshelf-sudo packages 缺包: " + pkg);
             }
         }
     }

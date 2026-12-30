@@ -7,6 +7,7 @@
 import { t } from '../i18n.js'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, getWriteToken } from '../api'
+import { migrateStorage, storageKey } from '../legacy-storage.js'
 import { notify } from '../feedback'
 import { formatBytes, stepStateLabel } from '../game-import'
 import {
@@ -28,7 +29,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['ready'])
 
-const STORE_KEY = 'galworld.import.upload'
+const STORE_KEY = 'moeshelf.import.upload'
 const MAX_SAMPLES = 12
 
 const tab = ref('archive')
@@ -214,14 +215,14 @@ async function walkEntry(entry, prefix, out) {
 
 function saved() {
   try {
-    return JSON.parse(localStorage.getItem(STORE_KEY) || 'null')
+    return JSON.parse(migrateStorage(STORE_KEY, 'galworld.import.upload') || 'null')
   } catch {
     return null
   }
 }
 
 function remember(id, fp, displayName) {
-  localStorage.setItem(STORE_KEY, JSON.stringify({
+  localStorage.setItem(storageKey(STORE_KEY), JSON.stringify({
     uploadId: id,
     fingerprint: fp,
     name: displayName,
@@ -230,7 +231,7 @@ function remember(id, fp, displayName) {
 }
 
 function forget() {
-  localStorage.removeItem(STORE_KEY)
+  localStorage.removeItem(storageKey(STORE_KEY))
   pending.value = null
   uploadId.value = ''
 }
@@ -246,7 +247,7 @@ async function syncPending(sel) {
   }
   pending.value = null
   uploadId.value = ''
-  localStorage.removeItem(STORE_KEY)
+  localStorage.removeItem(storageKey(STORE_KEY))
   try {
     await api.cancelUpload(p.uploadId)
   } catch {
@@ -420,7 +421,7 @@ async function settle() {
     if (st.state === 'READY') {
       uploadedCard.value = { gameId: st.gameId, name: st.name, candidate: st.result }
       state.value = 'ready'
-      localStorage.removeItem(STORE_KEY)
+      localStorage.removeItem(storageKey(STORE_KEY))
       pending.value = null
       if (st.result) emit('ready', { candidate: st.result, uploadId: st.uploadId, name: st.name })
       return

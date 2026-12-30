@@ -7,20 +7,25 @@ package io.github.sander_i.web;
 
 import io.github.sander_i.i18n.I18n;
 import io.github.sander_i.repo.GameRepository;
+import io.github.sander_i.service.ViewLeaseService;
 import jakarta.websocket.ClientEndpointConfig;
 import jakarta.websocket.ContainerProvider;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.EndpointConfig;
+import jakarta.websocket.HandshakeResponse;
 import jakarta.websocket.OnClose;
 import jakarta.websocket.OnError;
 import jakarta.websocket.OnMessage;
 import jakarta.websocket.OnOpen;
 import jakarta.websocket.Session;
 import jakarta.websocket.WebSocketContainer;
+import jakarta.websocket.server.HandshakeRequest;
 import jakarta.websocket.server.ServerEndpoint;
+import jakarta.websocket.server.ServerEndpointConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -46,7 +51,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 客户端仍然请求 /stream/{gameId}/api/websockets。
  */
 @Component
-@ServerEndpoint("/stream/{gameId}/api/websockets")
+@ServerEndpoint(value = "/stream/{gameId}/api/websockets",
+        configurator = StreamWsBridge.LeaseConfigurator.class)
 public class StreamWsBridge {
 
     private static final Logger log = LoggerFactory.getLogger(StreamWsBridge.class);
@@ -62,6 +68,70 @@ public class StreamWsBridge {
     @Autowired
     public void setGames(GameRepository repo) {
         StreamWsBridge.games = repo;
+    }
+
+    /**
+     * 握手阶段的租约校验也要用同一个服务。
+     *
+     * 同样走静态字段：{@link LeaseConfigurator} 由 WebSocket 容器用无参构造创建，
+     * 拿不到 Spring 上下文。开关放在这里而不是读配置文件，是因为配置器没有
+     * 注入点；{@link #setLeaseEnforce} 在 Spring 装配时把 @Value 传进来。
+     */
+    private static volatile io.github.sander_i.auth.AuthGate auth;
+
+    @Autowired
+    public void setAuth(io.github.sander_i.auth.AuthGate gate) {
+        StreamWsBridge.auth = gate;
+    }
+
+    private static volatile ViewLeaseService leases;
+    private static volatile boolean leaseEnforce = true;
+
+    @Autowired
+    public void setViewLeases(ViewLeaseService service) {
+        StreamWsBridge.leases = service;
+        if (service == null) {
+            // 测试与关闭租约的场景会显式置空
+            return;
+        }
+        // 被新客户端接管时立刻断开旧连接：WS 只在握手时校验一次 Cookie，
+        // 不主动断开的话，被接管那台还会持续收到画面，等于同时两路观看。
+        service.onTakeover(lease -> closeSessionsOlderThan(lease.gameId(), lease.epoch()));
+        // 租约过期（设备切后台/崩溃，不再续期）同样要断开：过期后连接本身不会自己断
+        service.onExpire(gameId -> closeSessionsOlderThan(gameId, Long.MAX_VALUE));
+    }
+
+    /**
+     * 浏览器连接 → 握手时租约的 epoch。
+     *
+     * 换人后按 epoch 判断哪些连接属于「上一任」：只断开这些，
+     * 不动刚拿到租约的新连接（acquire 之后前端才建 WS，正常不会在表里，
+     * 但两个设备抢同一时刻时顺序不保证）。
+     */
+    private static final Map<String, Long> BROWSER_EPOCH = new ConcurrentHashMap<>();
+    private static final Map<String, Session> BROWSERS = new ConcurrentHashMap<>();
+
+    /** 握手阶段写入 ServerEndpointConfig 的租约 epoch，onOpen 里登记连接用 */
+    private static final String LEASE_EPOCH = "moeshelf.leaseEpoch";
+
+    private static void closeSessionsOlderThan(String gameId, long epoch) {
+        for (var e : BROWSERS.entrySet()) {
+            Session s = e.getValue();
+            Long at = BROWSER_EPOCH.get(e.getKey());
+            if (s == null || at == null || at >= epoch) {
+                continue;
+            }
+            if (!gameId.equals(gameIdOf(s))) {
+                continue;
+            }
+            log.info("观看租约被接管，断开旧串流连接 gameId={} epoch={} < {}", gameId, at, epoch);
+            closeQuietly(s);
+        }
+    }
+
+    @Value("${moeshelf.view.lease.enforce:true}")
+    public void setLeaseEnforce(boolean enforce) {
+        StreamWsBridge.leaseEnforce = enforce;
     }
 
     /** 遥测：浏览器连接断开时记录原因，用来和崩溃时间对齐 */
@@ -280,6 +350,12 @@ public class StreamWsBridge {
             closeQuietly(browser);
             return;
         }
+        // 登记连接：换人回调要按 epoch 找到并断开上一任的设备
+        BROWSERS.put(browser.getId(), browser);
+        Object epochAt = browser.getUserProperties().get(LEASE_EPOCH);
+        if (epochAt instanceof Long l) {
+            BROWSER_EPOCH.put(browser.getId(), l);
+        }
         recordTelemetry(gameId, "ws_open", java.util.Map.of("session", String.valueOf(browser.getId())));
         // 必须在独立线程里连上游：connectToServer 是阻塞调用，
         // 在 Tomcat 的 WS 回调线程里做会拖住握手完成，Selkies 首帧到达时
@@ -367,6 +443,8 @@ public class StreamWsBridge {
     public void onClose(Session browser, jakarta.websocket.CloseReason reason) {
         Session up = UPSTREAM.remove(browser.getId());
         closeQuietly(up);
+        BROWSERS.remove(browser.getId());
+        BROWSER_EPOCH.remove(browser.getId());
         int code = reason == null || reason.getCloseCode() == null
                 ? 0 : reason.getCloseCode().getCode();
         recordTelemetry(gameIdOf(browser),
@@ -380,6 +458,8 @@ public class StreamWsBridge {
     public void onError(Session browser, Throwable t) {
         log.warn("串流 WS 错误: {}", t.toString());
         closeQuietly(UPSTREAM.remove(browser.getId()));
+        BROWSERS.remove(browser.getId());
+        BROWSER_EPOCH.remove(browser.getId());
         closeQuietly(browser);
         recordTelemetry(gameIdOf(browser), "ws_error",
                 java.util.Map.of("session", String.valueOf(browser.getId()),
@@ -501,6 +581,77 @@ public class StreamWsBridge {
             }
         } catch (IOException ignored) {
             // 已经关了
+        }
+    }
+
+    /**
+     * 握手阶段校验观看租约。
+     *
+     * HTTP 侧由 {@link StreamProxyController} 校验，但 WebSocket 走的是 Upgrade
+     * 请求，不经过 MVC 控制器——不在这里拦，拿不到 Cookie 的设备照样能连上收画面。
+     *
+     * 无效时抛 {@link SecurityException}：Jakarta WebSocket 没有「拒绝握手」的返回码，
+     * 容器会把 modifyHandshake 抛出的运行时异常转成握手失败，浏览器侧看到的是
+     * 连接被拒，拿不到任何串流数据。
+     *
+     * 必须是 public static 且有无参构造：容器按 ServerEndpoint.configurator()
+     * 反射 newInstance，拿不到 Spring 依赖，只能读外层类的静态字段。
+     */
+    public static final class LeaseConfigurator extends ServerEndpointConfig.Configurator {
+        @Override
+        public void modifyHandshake(ServerEndpointConfig config, HandshakeRequest req,
+                                    HandshakeResponse res) {
+            String gameId = gameIdOf(req);
+            if (auth != null && auth.streamStatus(firstHeader(req, "Cookie"), gameId) != 200) {
+                throw new SecurityException(I18n.t("登录会话无效，拒绝串流连接"));
+            }
+            if (!leaseEnforce || leases == null) {
+                return;
+            }
+            String token = ViewLeaseService.tokenFromCookieHeader(firstHeader(req, "Cookie"));
+            if (leases.valid(gameId, token)) {
+                // 握手时的 epoch 记进 userProperties（规范保证它会出现在
+                // Session.getUserProperties() 里），onOpen 据此登记连接。
+                // 换人时按 epoch 只断开上一任的连接。
+                ViewLeaseService.Lease lease = leases.peek(gameId);
+                if (lease != null) {
+                    config.getUserProperties().put(LEASE_EPOCH, lease.epoch());
+                }
+                return;
+            }
+            log.debug("串流 WS 握手租约校验失败 gameId={} cookie={}",
+                    gameId, token == null ? "无" : "有但不匹配");
+            throw new SecurityException(I18n.t("观看租约无效，拒绝串流连接"));
+        }
+
+        /** 路径参数在握手阶段只有 URI；租约按 gameId 索引，从 /stream/&lt;id&gt;/... 里取 */
+        private static String gameIdOf(HandshakeRequest req) {
+            URI uri = req == null ? null : req.getRequestURI();
+            String path = uri == null ? "" : uri.getPath();
+            // 不要求以 /stream/ 开头：以后若给门户配 context-path，URI 前面会多一段，
+            // 端点路径本身仍是 /stream/{gameId}/...
+            String prefix = "/stream/";
+            int at = path.indexOf(prefix);
+            if (at < 0) {
+                return null;
+            }
+            String rest = path.substring(at + prefix.length());
+            int slash = rest.indexOf('/');
+            return slash < 0 ? rest : rest.substring(0, slash);
+        }
+
+        /** HandshakeRequest 的头名大小写不敏感，但这里只有 Map 接口，自己兜一层 */
+        private static String firstHeader(HandshakeRequest req, String name) {
+            if (req == null || req.getHeaders() == null) {
+                return null;
+            }
+            for (var e : req.getHeaders().entrySet()) {
+                if (e.getKey() != null && e.getKey().equalsIgnoreCase(name)) {
+                    var v = e.getValue();
+                    return v == null || v.isEmpty() ? null : v.get(0);
+                }
+            }
+            return null;
         }
     }
 

@@ -12,7 +12,7 @@
 
 同时：
 
-- 游戏进程本身正常（`systemctl --user is-active galworld-game@tenshi-reboot` 返回 `active`）
+- 游戏进程本身正常（`systemctl --user is-active moeshelf-game@tenshi-reboot` 返回 `active`）
 - 游戏画面正常（Xvfb 上能看到标题画面）
 - 串流端口正常（`ss -tlnp` 显示 9004 在听，`curl -k https://127.0.0.1:9004/...` 返回 200）
 - 门户 HTTP 正常（`/api/health` 返回 `{"status":"UP",...}`）
@@ -95,7 +95,7 @@ HTTP 也一直正常。日志里只有 stderr 的 `Incorrect Java version` 噪�
   退出码为 0，`Restart=on-failure` 不会触发。
 - **不主动停游戏会话**：会话是独立 systemd 单元，门户重启不影响它们。
 
-关闭方式：`galworld.jdk-watchdog-enabled=false`。
+关闭方式：`moeshelf.jdk-watchdog-enabled=false`。
 
 ### 3.2 前端兜底：`UNKNOWN` 超时判失败
 
@@ -127,7 +127,7 @@ if (st.state === 'STOPPED' || st.state === 'UNKNOWN') return 'fail'
 `deploy.sh` 的 `packages` 步骤会调用 `jdk_autoupgrade_off()`，写入：
 
 ```
-/etc/apt/apt.conf.d/51galworld-jdk-autoupgrade
+/etc/apt/apt.conf.d/51moeshelf-jdk-autoupgrade
 ```
 
 内容：
@@ -173,7 +173,7 @@ sudo unattended-upgrade --dry-run --verbose 2>&1 | grep 'Initial blacklist'
 
 ```bash
 # 门户是否带着已删除的 JDK 在跑
-sudo ls -l /proc/$(systemctl --user show galworld-portal -p MainPID --value)/exe
+sudo ls -l /proc/$(systemctl --user show moeshelf-portal -p MainPID --value)/exe
 
 # 会话状态是否正常
 curl -sk https://127.0.0.1:8088/api/games/<id>/session
@@ -185,7 +185,7 @@ grep -A2 "openjdk" /var/log/apt/history.log | tail -20
 ### 4.3 手工修复
 
 ```bash
-systemctl --user restart galworld-portal.service
+systemctl --user restart moeshelf-portal.service
 ```
 
 重启门户**不会**停止正在运行的游戏会话（独立单元）。

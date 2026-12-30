@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 写接口保护。
  *
  * 关键约定：**未配置令牌时一律放行**——升级上来的实例行为必须保持不变，
- * 只有显式配置 galworld.write.token 的部署才进入受保护模式。
+ * 只有显式配置 moeshelf.write.token 的部署才进入受保护模式。
  */
 class WriteSecurityInterceptorTest {
 

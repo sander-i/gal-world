@@ -4,6 +4,8 @@
 -->
 
 <script setup>
+import UserMenu from '../components/UserMenu.vue'
+import { auth } from '../auth.js'
 import { onLocaleChange, t } from '../i18n.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -20,11 +22,17 @@ import { useLatency } from '../use-latency'
 import { useSessionRefresh } from '../use-session-refresh'
 import { playLink } from '../play-origin'
 import { companyEnabled, loadSettings, localizationEnabled } from '../feature-flags'
+import { isPhoneLayout } from '../mobile.js'
 
 const router = useRouter()
+/** 维护入口（接入、公司/汉化组/标签维护、后台管理）只给管理员；未启用登录时沿用旧行为 */
+const isAdmin = computed(() => !auth.enforcing || auth.user?.role === 'ADMIN')
 
 const hero = ref(null)
-const recommended = ref([])
+/** 推荐结果池（已剔除 Hero）；展示条数由 recommendCount 决定 */
+const recPool = ref([])
+/** 当前展示的推荐卡片：从池里按断点截断，横竖屏切换不必重新请求 */
+const recommended = computed(() => recPool.value.slice(0, recommendCount.value))
 /** 分区 loading：Hero 区与推荐网格各自独立，谁先回来谁先渲染 */
 const heroLoading = ref(true)
 const gridLoading = ref(true)
@@ -33,12 +41,30 @@ const switchMode = ref('page')
 const rotationEnabled = ref(true)
 const heroSize = ref('medium')
 
-/** 首页固定推荐条数；后端返回不足时按实际渲染，不补位 */
-const RECOMMEND_COUNT = 10
+/** 推荐条数：桌面 10 条，窄屏 6 条；后端返回不足时按实际渲染，不补位 */
+const DESKTOP_RECOMMEND_COUNT = 10
+const MOBILE_RECOMMEND_COUNT = 6
 
 /**
- * 推荐结果要等 Hero 确定后才能剔除 Hero 那款：
- * 多拉 1 条是因为后端 recommend 的 exclude 没有补位机制，剔除后会少一款。
+ * 当前应展示的推荐条数。
+ *
+ * 用 isPhoneLayout 而不是只看宽度：手机横屏是桌面排版（3 列），但仍是手机，
+ * 6 条正好两行。断点来回切换只改截断位置，recPool 始终保留完整结果，不重发请求。
+ */
+const recommendCount = computed(() =>
+  isPhoneLayout.value ? MOBILE_RECOMMEND_COUNT : DESKTOP_RECOMMEND_COUNT)
+
+/**
+ * 一次拉取的条数：始终按桌面档多拉 1 条。
+ *
+ * 多拉 1 条是因为后端 recommend 的 exclude 没有补位机制，剔除 Hero 后会少一款。
+ * 按桌面档取而不是当前档，是为了横竖屏切换后从 recPool 重新截断时数据够用；
+ * 多出的 4 条对一次请求可以忽略。
+ */
+const RECOMMEND_FETCH_COUNT = DESKTOP_RECOMMEND_COUNT + 1
+
+/**
+ * 推荐结果要等 Hero 确定后才能剔除 Hero 那款。
  * 两个请求是同时发出的，这里的「等」只影响赋值时机，不增加 RTT。
  */
 let pendingRec = null
@@ -46,13 +72,12 @@ let heroSettled = false
 /** 语言切换会重跑 load()，旧请求晚到时不能覆盖新结果 */
 let loadToken = 0
 
-/** Hero 已确定且推荐已到达 → 剔除 Hero、截断到 10 条并渲染 */
+/** Hero 已确定且推荐已到达 → 剔除 Hero 并渲染 */
 function flushRecommend() {
   if (pendingRec === null || !heroSettled) return
   const heroId = hero.value?.gameId || ''
-  // Hero 为 null（204）或推荐里没有它时，直接取前 10 条
-  const list = heroId ? pendingRec.filter((g) => g.gameId !== heroId) : pendingRec
-  recommended.value = list.slice(0, RECOMMEND_COUNT)
+  // Hero 为 null（204）或推荐里没有它时，整份结果都是候选
+  recPool.value = heroId ? pendingRec.filter((g) => g.gameId !== heroId) : pendingRec
   gridLoading.value = false
 }
 
@@ -68,7 +93,7 @@ function load() {
   // 三个请求同时发出，不再等 hero 回来才拉推荐（原来 2 个 RTT）
   const settingsPromise = loadSettings()
   const heroPromise = api.hero()
-  const recPromise = api.recommend(RECOMMEND_COUNT + 1)
+  const recPromise = api.recommend(RECOMMEND_FETCH_COUNT)
 
   // 设置：loadSettings 内部失败已兜底为 {}，这里用默认值继续
   settingsPromise.then((s) => {
@@ -129,8 +154,9 @@ const { busyId, launches, toggle: launchToggle } = useGameLaunch({
 })
 
 function setGameState(id, state) {
-  const i = recommended.value.findIndex((x) => x.gameId === id)
-  if (i >= 0) recommended.value[i] = { ...recommended.value[i], state }
+  // 改池子而不是 recommended：recommended 是按断点截断出来的视图，只读
+  const i = recPool.value.findIndex((x) => x.gameId === id)
+  if (i >= 0) recPool.value[i] = { ...recPool.value[i], state }
   if (hero.value?.gameId === id) hero.value = { ...hero.value, state }
 }
 
@@ -159,8 +185,8 @@ async function quickToggle(g, ev) {
   const updated = await launchToggle(g)
   // 启动期间后端已返回 RUNNING，但串流未就绪；此时不能提前显示「进入」
   if (updated?.state && !launches[g.gameId]) {
-    const i = recommended.value.findIndex((x) => x.gameId === g.gameId)
-    if (i >= 0) recommended.value[i] = { ...recommended.value[i], state: updated.state }
+    const i = recPool.value.findIndex((x) => x.gameId === g.gameId)
+    if (i >= 0) recPool.value[i] = { ...recPool.value[i], state: updated.state }
   }
 }
 
@@ -243,15 +269,22 @@ onBeforeUnmount(stopLocaleWatch)
 <template>
   <div class="shell">
     <header class="topbar">
-      <div class="brand">GAL <em>WORLD</em></div>
+      <div class="brand">MOE <em>SHELF</em></div>
       <div class="spacer" />
-      <router-link to="/games/import" class="ghost-btn">{{ t("＋ 接入游戏") }}</router-link>
-      <router-link to="/games" class="ghost-btn">{{ t("全部游戏") }}</router-link>
-      <router-link v-if="companyEnabled" to="/companies" class="ghost-btn">{{ t("公司维护") }}</router-link>
-      <router-link v-if="localizationEnabled" to="/localization-groups" class="ghost-btn">{{ t("汉化组维护") }}</router-link>
-      <router-link to="/tags" class="ghost-btn">{{ t("标签维护") }}</router-link>
+      <!-- 窄屏导航由底部 tabbar 承担，顶栏只留设置入口（MOBILE-PLAN §6.2）。
+           维护类入口（接入、公司、汉化组、标签、管理）在移动端一律隐藏：
+           点进去也会被 router.js 的 desktopOnly 守卫拦到提示页，留着只是噪声。 -->
+      <template v-if="!isPhoneLayout">
+        <router-link v-if="isAdmin" to="/games/import" class="ghost-btn">{{ t("＋ 接入游戏") }}</router-link>
+        <router-link to="/games" class="ghost-btn">{{ t("全部游戏") }}</router-link>
+        <router-link v-if="companyEnabled && isAdmin" to="/companies" class="ghost-btn">{{ t("公司维护") }}</router-link>
+        <router-link v-if="localizationEnabled && isAdmin" to="/localization-groups" class="ghost-btn">{{ t("汉化组维护") }}</router-link>
+        <router-link v-if="isAdmin" to="/tags" class="ghost-btn">{{ t("标签维护") }}</router-link>
+      </template>
       <router-link to="/settings" class="ghost-btn">{{ t("设置") }}</router-link>
-      <router-link to="/admin" class="ghost-btn" :title="t('后台管理')">{{ t("管理") }}</router-link>
+      <!-- 维护入口放在「设置」之后，保持桌面端与改造前完全一致 -->
+      <router-link v-if="!isPhoneLayout && isAdmin" to="/admin" class="ghost-btn" :title="t('后台管理')">{{ t("管理") }}</router-link>
+      <UserMenu v-if="!isPhoneLayout" />
     </header>
 
     <!-- 推荐位骨架：medium 档与真实 Hero 同高（190px），避免数据到达时跳变 -->
@@ -331,6 +364,7 @@ onBeforeUnmount(stopLocaleWatch)
               :disabled="heroBusy"
               @click.stop="openHero"
             >{{ t("继续游玩") }}</button>
+            <button v-else-if="hero.state === 'BUSY'" class="btn hero-cta" disabled>{{ t("其他账号正在游玩") }}</button>
             <button
               v-else
               class="btn primary hero-cta"
@@ -373,6 +407,7 @@ onBeforeUnmount(stopLocaleWatch)
               {{ heroAction?.action === 'stop' ? t('关闭中 ') + heroAction.percent + '%' : t('关闭游戏') }}
             </button>
           </template>
+          <button v-else-if="hero.state === 'BUSY'" class="btn sm" disabled>{{ t("其他账号正在游玩") }}</button>
           <button v-else class="btn primary sm" :disabled="heroBusy" @click.stop="openHero">
             {{ heroAction?.action === 'start' ? t('启动中 ') + heroAction.percent + '%' : t('开始游戏') }}
           </button>
@@ -391,14 +426,14 @@ onBeforeUnmount(stopLocaleWatch)
 
     <div class="section-head">
       <h2>{{ t("为你推荐") }}</h2>
-      <span class="muted-sm">{{ t("按推荐算法排序的前 {0} 款", RECOMMEND_COUNT) }}</span>
+      <span class="muted-sm">{{ t("按推荐算法排序的前 {0} 款", recommendCount) }}</span>
       <router-link to="/games" class="ghost-btn">{{ t("全部游戏 →") }}</router-link>
     </div>
 
-    <!-- 网格骨架：10 张卡，cover 用 16:9 预留高度，数据到达不跳变 -->
+    <!-- 网格骨架：条数跟随 recommendCount（移动 6 / 桌面 10），cover 用 16:9 预留高度，数据到达不跳变 -->
     <div v-if="error" class="empty">{{ t("加载失败：{0}", error) }}</div>
     <div v-else-if="gridLoading" ref="gridSkeletonEl" class="grid grid-fixed-5 page-skeleton" aria-busy="true">
-      <article v-for="i in 10" :key="i" class="card sk-card">
+      <article v-for="i in recommendCount" :key="i" class="card sk-card">
         <div class="cover">
           <SkeletonBlock class="sk-cover" height="100%" :radius="0" />
         </div>
@@ -410,7 +445,7 @@ onBeforeUnmount(stopLocaleWatch)
       </article>
     </div>
     <div v-else-if="!recommended.length" class="empty">
-      {{ t("还没有游戏。用") }}<code>galworld add</code> {{ t("注册后刷新。") }}</div>
+      {{ t("还没有游戏。用") }}<code>moeshelf add</code> {{ t("注册后刷新。") }}</div>
     <div v-else class="grid grid-fixed-5">
       <article
         v-for="g in recommended"
@@ -428,7 +463,7 @@ onBeforeUnmount(stopLocaleWatch)
           :progress-label="launches[g.gameId]?.label || ''"
           :latency="latency"
           :rotation-enabled="rotationEnabled"
-          sizes="(max-width: 1100px) 25vw, 300px"
+          sizes="(max-width: 700px) 50vw, (max-width: 1100px) 25vw, 300px"
           priority="low"
           @toggle="quickToggle(g, $event)"
           @open="enterGame(g)"
@@ -448,4 +483,51 @@ onBeforeUnmount(stopLocaleWatch)
 /* Hero 骨架不可点、不响应 hover 位移（真实 Hero 有 cursor:pointer 与 -2px 上浮） */
 .sk-hero { cursor: default; }
 .sk-hero:hover { transform: none; border-color: var(--line); }
+
+/*
+ * 首页移动端（MOBILE-PLAN §6.3）。
+ *
+ * 全部规则都在 700px 内，桌面端布局与尺寸完全不变。
+ */
+@media (max-width: 700px) {
+  /*
+   * Hero 竖向排列。
+   *
+   * styles.css 的 .hero { grid-template-columns: 1fr } 特异性(0,1,0)低于
+   * .hero[data-size="medium"](0,2,0)，窄屏下 medium 档仍是左右两栏，
+   * 左 300px 封面 + 右文字在手机上会把标题挤成一列字。这里必须显式覆盖。
+   */
+  .hero[data-size="medium"] {
+    grid-template-columns: 1fr;
+  }
+
+  /* medium 档封面桌面是固定 190px 高；竖向排列后按 16:9 自适应更自然 */
+  .hero[data-size="medium"] .hero-bg {
+    aspect-ratio: 16 / 9;
+    height: auto;
+  }
+
+  /* 文字区收紧内边距，给按钮留出宽度 */
+  .hero-body { padding: 18px 16px; }
+
+  /*
+   * 按钮竖向铺满：拇指操作区更稳，也避免两个按钮在窄屏挤成一行、
+   * 文字被截断。align-self 覆盖桌面的 flex-start（否则按钮仍是内容宽度）。
+   */
+  .hero-actions {
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .hero-actions .hero-cta {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* off 档横条：窄屏内容一行放不下，允许折行，按钮不压缩 */
+  .hero-strip { flex-wrap: wrap; }
+  .hero-strip .btn { flex: 1 1 auto; }
+
+  /* 区块标题行在窄屏允许折行，避免「为你推荐 + 前 6 款 + 全部游戏」挤成一行 */
+  .section-head { flex-wrap: wrap; }
+}
 </style>

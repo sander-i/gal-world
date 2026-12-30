@@ -6,11 +6,11 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 
-SRC=~/galworld/games/sample-game
+SRC=~/moeshelf/games/sample-game
 echo "########## 准备 4 个测试实例 ##########"
 for i in 1 2 3 4; do
   ID="load$i"
-  DIR="$HOME/galworld/games/$ID"
+  DIR="$HOME/moeshelf/games/$ID"
   if [[ ! -d "$DIR" ]]; then
     mkdir -p "$DIR"
     # 只做符号链接，不复制 5.9GB 资源；wineprefix 需要独立（写状态）
@@ -42,7 +42,7 @@ echo
 echo "########## 初始化 wine prefix（首次较慢）##########"
 for i in 1 2 3 4; do
   ID="load$i"
-  PF="$HOME/galworld/games/$ID/wineprefix"
+  PF="$HOME/moeshelf/games/$ID/wineprefix"
   if [[ ! -d "$PF" ]]; then
     ( export WINEPREFIX="$PF" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
       setsid Xvfb ":$((10+i))" -screen 0 1280x720x24 -nolisten tcp >/dev/null 2>&1 </dev/null &
@@ -58,14 +58,14 @@ echo "prefix 初始化完成"
 echo
 echo "########## 启动 4 路 ##########"
 for i in 1 2 3 4; do
-  systemctl --user start "galworld-game@load$i" 2>/dev/null
+  systemctl --user start "moeshelf-game@load$i" 2>/dev/null
 done
 
 echo "########## 采样 ##########"
 printf "%-8s %-8s %-10s %-10s %-12s\n" "t" "running" "cpu%" "memMB" "encoders"
 for t in 15 30 45 60 90 120; do
   sleep 15
-  n=$(systemctl --user is-active galworld-game@load1 galworld-game@load2 galworld-game@load3 galworld-game@load4 2>/dev/null | grep -c active || echo 0)
+  n=$(systemctl --user is-active moeshelf-game@load1 moeshelf-game@load2 moeshelf-game@load3 moeshelf-game@load4 2>/dev/null | grep -c active || echo 0)
   cpu=$(ps -eo pcpu,args | grep -E "venv/bin/selkies|games/load[0-9]/.*exe" | grep -v grep | awk '{s+=$1} END{printf "%.0f", s}')
   mem=$(ps -eo rss,args | grep -E "venv/bin/selkies|games/load[0-9]/.*exe" | grep -v grep | awk '{s+=$1} END{printf "%.0f", s/1024}')
   printf "%-8s %-8s %-10s %-10s %-12s\n" "${t}s" "$n" "${cpu:-0}" "${mem:-0}" "4"
@@ -74,7 +74,7 @@ done
 echo
 echo "########## 每路音频电平 ##########"
 for i in 1 2 3 4; do
-  timeout 3 parecord -d "gal_load$i.monitor" --file-format=wav --rate=48000 \
+  timeout 3 parecord -d "moeshelf_load$i.monitor" --file-format=wav --rate=48000 \
     --channels=2 --format=s16le /tmp/lp.wav 2>/dev/null
   python3 - "load$i" <<'PY'
 import wave,struct,sys

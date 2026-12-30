@@ -520,10 +520,10 @@ curl -s http://127.0.0.1:8088/api/games/<id>/window
 
 # 3. 编码参数确认（Selkies 启动行）
 grep -o '\--video-crf [0-9]*\|--video-fullcolor\|--framerate [0-9,-]*' \
-  ~/galworld/data/logs/<id>.log | head
+  ~/moeshelf/data/logs/<id>.log | head
 
 # 4. 实际码率：游玩页侧栏的 Selkies stats，或看日志里的 settings applied 行
-grep 'settings applied' ~/galworld/data/logs/<id>.log | tail -1
+grep 'settings applied' ~/moeshelf/data/logs/<id>.log | tail -1
 
 # 5. 截图对比（同一画面、同一游戏内位置）
 #    用 Selkies 侧栏的截图，或浏览器全屏截图后裁同一区域

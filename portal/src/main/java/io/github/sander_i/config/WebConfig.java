@@ -41,10 +41,12 @@ public class WebConfig implements WebMvcConfigurer, ServletContextAware {
     private static final String WS_CONTAINER_ATTR = "jakarta.websocket.server.ServerContainer";
 
     private final WriteSecurityInterceptor writeSecurity;
+    private final io.github.sander_i.auth.AuthGate authGate;
     private final LocaleFilter localeFilter;
     private ServletContext servletContext;
 
-    public WebConfig(WriteSecurityInterceptor writeSecurity, LocaleFilter localeFilter) {
+    public WebConfig(WriteSecurityInterceptor writeSecurity, LocaleFilter localeFilter, io.github.sander_i.auth.AuthGate authGate) {
+        this.authGate = authGate;
         this.writeSecurity = writeSecurity;
         this.localeFilter = localeFilter;
     }
@@ -63,6 +65,7 @@ public class WebConfig implements WebMvcConfigurer, ServletContextAware {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(authGate).addPathPatterns("/api/**");
         registry.addInterceptor(writeSecurity).addPathPatterns("/api/**");
     }
 

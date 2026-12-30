@@ -58,7 +58,7 @@ class UpdateServiceTest {
     }
 
     private ReleaseClient.Release release(String tag, String manifest) {
-        return new ReleaseClient.Release(tag, "Gal World " + tag,
+        return new ReleaseClient.Release(tag, "MoeShelf " + tag,
                 "https://example.invalid/releases/tag/" + tag,
                 "2026-11-07T21:00:00Z", manifest);
     }
@@ -66,7 +66,7 @@ class UpdateServiceTest {
     private String manifest(String version, String tag) {
         return """
                 {"schemaVersion":1,"version":"%s","tag":"%s",
-                 "artifact":{"name":"gal-world-portal-%s.jar","size":123,"sha256":"ab"},
+                 "artifact":{"name":"moeshelf-portal-%s.jar","size":123,"sha256":"ab"},
                  "minFromVersion":"0.1.0"}
                 """.formatted(version, tag, version);
     }
@@ -136,7 +136,7 @@ class UpdateServiceTest {
     void applyValidatesManifestAndWritesRequest() throws Exception {
         String manifest = """
                 {"schemaVersion":1,"version":"0.1.1","tag":"v0.1.1",
-                 "artifact":{"name":"gal-world-portal-0.1.1.jar","size":123,"sha256":"ab"},
+                 "artifact":{"name":"moeshelf-portal-0.1.1.jar","size":123,"sha256":"ab"},
                  "minFromVersion":"0.1.0"}
                 """;
         when(client.byTag("v0.1.1")).thenReturn(release("v0.1.1", "https://x/manifest.json"));
@@ -154,7 +154,7 @@ class UpdateServiceTest {
     void launchFailureResetsStatusToFailed() throws Exception {
         String manifest = """
                 {"schemaVersion":1,"version":"0.1.1","tag":"v0.1.1",
-                 "artifact":{"name":"gal-world-portal-0.1.1.jar","size":123,"sha256":"ab"}}
+                 "artifact":{"name":"moeshelf-portal-0.1.1.jar","size":123,"sha256":"ab"}}
                 """;
         when(client.byTag("v0.1.1")).thenReturn(release("v0.1.1", "https://x/manifest.json"));
         when(client.assetText("https://x/manifest.json", 1024 * 1024)).thenReturn(manifest);
@@ -169,7 +169,7 @@ class UpdateServiceTest {
     void requestWriteFailureDoesNotLeaveStuckQueuedStatus() throws Exception {
         String manifest = """
                 {"schemaVersion":1,"version":"0.1.1","tag":"v0.1.1",
-                 "artifact":{"name":"gal-world-portal-0.1.1.jar","size":123,"sha256":"ab"}}
+                 "artifact":{"name":"moeshelf-portal-0.1.1.jar","size":123,"sha256":"ab"}}
                 """;
         when(client.byTag("v0.1.1")).thenReturn(release("v0.1.1", "https://x/manifest.json"));
         when(client.assetText("https://x/manifest.json", 1024 * 1024)).thenReturn(manifest);
@@ -317,7 +317,7 @@ class UpdateServiceTest {
         UpdateService s = serviceWithOverride();
         String man = """
                 {"schemaVersion":1,"version":"0.1.0","tag":"v0.1.0",
-                 "artifact":{"name":"gal-world-portal-0.1.0.jar","size":123,"sha256":"ab"},
+                 "artifact":{"name":"moeshelf-portal-0.1.0.jar","size":123,"sha256":"ab"},
                  "minFromVersion":"0.2.0"}
                 """;
         when(client.byTag("v0.1.0")).thenReturn(release("v0.1.0", "https://x/manifest.json"));
@@ -329,7 +329,7 @@ class UpdateServiceTest {
     void applyRejectsBelowMinFromVersionOnUpgrade() throws Exception {
         String man = """
                 {"schemaVersion":1,"version":"0.1.1","tag":"v0.1.1",
-                 "artifact":{"name":"gal-world-portal-0.1.1.jar","size":123,"sha256":"ab"},
+                 "artifact":{"name":"moeshelf-portal-0.1.1.jar","size":123,"sha256":"ab"},
                  "minFromVersion":"0.2.0"}
                 """;
         when(client.byTag("v0.1.1")).thenReturn(release("v0.1.1", "https://x/manifest.json"));

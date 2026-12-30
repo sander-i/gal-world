@@ -1,6 +1,6 @@
 # 服务器端脚本必须在 Linux 上可直接执行，强制 LF
 *.sh text eol=lf
-galworld text eol=lf
+moeshelf text eol=lf
 mvnw text eol=lf
 # git hook 由 bash 执行，CRLF 会让 shebang 带上 \r 而报 "bad interpreter"
 .githooks/* text eol=lf

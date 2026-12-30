@@ -39,22 +39,15 @@ export function buildSample(input) {
   }
 }
 
-/** 优先 sendBeacon：页面崩溃/关闭时 fetch 可能来不及发出 */
+/** keepalive 支持页面关闭时提交，并允许附带 CSRF 请求头。 */
 export function postTelemetry(payload) {
   if (typeof navigator === 'undefined' || typeof location === 'undefined') return false
   const url = '/api/play-telemetry'
   const body = JSON.stringify(payload)
   try {
-    if (typeof navigator.sendBeacon === 'function') {
-      return navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))
-    }
-  } catch {
-    // 回退到 fetch
-  }
-  try {
     fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-MoeShelf-CSRF': '1' },
       body,
       keepalive: true,
     }).catch(() => {})

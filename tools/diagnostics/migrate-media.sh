@@ -10,7 +10,7 @@
 # 只重命名文件；DB 记录由门户扫描后自动补（见下方说明）。
 
 set -euo pipefail
-G=~/galworld
+G=~/moeshelf
 
 echo "=== 迁移前"
 for d in "$G"/games/*.meta/media; do

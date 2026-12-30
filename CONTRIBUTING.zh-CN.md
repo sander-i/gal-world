@@ -4,7 +4,7 @@
 
 先说明这个项目的定位，能省掉后面很多误会：
 
-Gal World 是按个人需求长出来的自建方案，**不是通用产品**，不承诺开箱即用、不承诺向后兼容、
+MoeShelf 是按个人需求长出来的自建方案，**不是通用产品**，不承诺开箱即用、不承诺向后兼容、
 也不保证每个平台组合都有人验证过。欢迎 issue 与 PR，但维护者优先处理自己用得上的场景。
 
 ## 可以提什么
@@ -47,7 +47,7 @@ cd portal/frontend && npm run check:theme       # 主题变量门禁
 
 ```bash
 cd portal/frontend && npm ci && npm run build
-cd .. && ../mvnw -DskipTests package            # 产物：portal/target/gal-world-portal-<version>.jar
+cd .. && ../mvnw -DskipTests package            # 产物：portal/target/moeshelf-portal-<version>.jar
 ```
 
 ## 改代码前请先读

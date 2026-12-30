@@ -16,7 +16,7 @@ import java.time.Instant;
  * 游戏注册表。
  *
  * 运行时参数（exe、端口、显示号等）的唯一真相是磁盘上的
- * {@code ~/galworld/games/<id>/game.env}，本实体是它在本地的投影，
+ * {@code ~/moeshelf/games/<id>/game.env}，本实体是它在本地的投影，
  * 由 {@code GameScanService} 从文件同步。额外字段（简介、封面）只存在于这里。
  */
 @Entity

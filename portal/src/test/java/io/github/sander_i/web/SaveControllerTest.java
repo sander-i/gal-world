@@ -29,7 +29,7 @@ class SaveControllerTest {
         GameRepository repo = mock(GameRepository.class);
         when(repo.existsById("demo")).thenReturn(true);
         when(repo.findById("demo")).thenReturn(Optional.of(game("demo", 9001)));
-        when(sessions.status("demo", 9001)).thenReturn(new SessionService.SessionStatus(
+        when(sessions.freshStatus("demo", 9001)).thenReturn(new SessionService.SessionStatus(
                 "demo", SessionService.State.RUNNING, "active", null, false));
 
         var controller = new SaveController(saves, sessions, repo);
@@ -46,7 +46,7 @@ class SaveControllerTest {
         GameRepository repo = mock(GameRepository.class);
         when(repo.existsById("demo")).thenReturn(true);
         when(repo.findById("demo")).thenReturn(Optional.of(game("demo", 9001)));
-        when(sessions.status("demo", 9001)).thenReturn(new SessionService.SessionStatus(
+        when(sessions.freshStatus("demo", 9001)).thenReturn(new SessionService.SessionStatus(
                 "demo", SessionService.State.STOPPED, "inactive", null, false));
         var archive = new SaveService.SaveArchive("20260101-010101_a.tar.gz", "a", "desc",
                 SaveService.KIND_MANUAL, 10, java.time.Instant.EPOCH);

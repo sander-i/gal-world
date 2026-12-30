@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 与 deploy/bin/galworld 完全一致的分配规则：
+ * 与 deploy/bin/moeshelf 完全一致的分配规则：
  * display 取最小空闲（从 2 起），port = 9000 + display，
  * loopback 通道取最小的空闲 (card, slot) 组合。
  * 两种入口共享同一规则，才不会互相抢占。

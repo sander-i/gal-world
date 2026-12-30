@@ -6,14 +6,14 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 GAME=sample-game
-DIR="$HOME/galworld/games/$GAME"
+DIR="$HOME/moeshelf/games/$GAME"
 export WINEPREFIX="$DIR/wineprefix"
 export WINEDEBUG=+alsa
 export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
 export LIBGL_ALWAYS_SOFTWARE=1
 export LANG=C.UTF-8
 export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
-export ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-$GAME.conf"
+export ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-$GAME.conf"
 export DISPLAY=:8
 
 echo "--- 使用的 ALSA 配置:"

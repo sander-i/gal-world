@@ -12,6 +12,7 @@ import io.github.sander_i.platform.EnvScheme;
 import io.github.sander_i.platform.LinuxEnvProbe;
 import io.github.sander_i.platform.OsKind;
 import io.github.sander_i.platform.PlatformInfo;
+import io.github.sander_i.platform.RuntimeMode;
 import io.github.sander_i.platform.WindowsEnvProbe;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -50,6 +51,7 @@ public class EnvironmentController {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("currentOs", current.name());
+        out.put("runtimeMode", RuntimeMode.current().name());
         out.put("preview", preview);
         if (preview) {
             // 预览另一平台：不读取本机账号与组件状态，只保留方案说明与命令。

@@ -5,6 +5,7 @@
 
 <script setup>
 import { t } from '../i18n.js'
+import { auth } from '../auth.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { activateSkeleton } from '../skeleton-fx.js'
@@ -17,8 +18,10 @@ import { useGameLaunch } from '../use-game-launch'
 import { useLatency } from '../use-latency'
 import { useSessionRefresh } from '../use-session-refresh'
 import { companyEnabled, localizationEnabled, loadSettings } from '../feature-flags'
+import { isPhoneLayout } from '../mobile.js'
 import { latencyTone } from '../latency'
 import MediaRotator from '../components/MediaRotator.vue'
+import MediaLightbox from '../components/MediaLightbox.vue'
 import SaveDirPicker from '../components/SaveDirPicker.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 
@@ -151,9 +154,50 @@ const cgPending = computed(() => prefersCg.value && cgVisible.value && !cgReady.
 const shownMode = computed(() => (cgVisible.value ? 'cg' : 'cover'))
 
 /** 首个 CG 媒体加载完成：正式切到 CG */
-function onCgItemReady() {
+function onCgItemReady(item) {
   cgReady.value = true
   cgPercent.value = 100
+  cgIndex.value = indexOfMedia(game.value?.cgs, item)
+}
+
+// ---------------- 灯箱（移动端可看大图 / 左右滑动，MOBILE-PLAN §6.5） ----------------
+const lightboxVisible = ref(false)
+const lightboxKind = ref('cover')
+const lightboxIndex = ref(0)
+const coverIndex = ref(0)
+const cgIndex = ref(0)
+
+const VIDEO_RE = /\.(mp4|webm)(\?|$)/i
+
+function indexOfMedia(list, item) {
+  const i = (list || []).findIndex((m) => m && item && m.original === item.original)
+  return i < 0 ? 0 : i
+}
+
+const lightboxItems = computed(() => {
+  const list = (lightboxKind.value === 'cg' ? game.value?.cgs : game.value?.covers) || []
+  return list.map((m) => {
+    const url = m.original || ''
+    return {
+      key: url,
+      url,
+      video: VIDEO_RE.test(url),
+      filename: url.split('/').pop()?.split('?')[0] || '',
+    }
+  })
+})
+
+function openLightbox() {
+  // 桌面端保持改造前行为：详情页大屏不可点开灯箱（MOBILE-PLAN 只要求移动端）
+  if (!isPhoneLayout.value) return
+  const kind = cgVisible.value ? 'cg' : 'cover'
+  lightboxKind.value = kind
+  lightboxIndex.value = kind === 'cg' ? cgIndex.value : coverIndex.value
+  lightboxVisible.value = true
+}
+
+function onCoverItemReady(item) {
+  coverIndex.value = indexOfMedia(game.value?.covers, item)
 }
 
 /** CG 全部加载失败：回退封面 */
@@ -194,12 +238,14 @@ async function selectMedia(mode) {
 /** 状态文案：computed 而非常量，否则语言切换后不更新 */
 const stateText = computed(() => ({
   RUNNING: t('运行中'),
+  BUSY: t('其他账号正在游玩'),
   STOPPED: t('已停止'),
   FAILED: t('异常'),
   UNKNOWN: t('未知'),
   UNSUPPORTED: t('不支持'),
 }))
 
+const occupied = computed(() => game.value?.state === 'BUSY')
 const running = computed(() => game.value?.state === 'RUNNING')
 
 /**
@@ -228,9 +274,11 @@ const { busy, launches, toggle: sessionToggle, restart: sessionRestart } = useGa
   onError: (msg) => notify.error(msg),
   onStarted: () => {
     if (game.value) game.value = { ...game.value, state: 'RUNNING', crashed: false }
+    if (auth.user) refreshSaves()
   },
   onStopped: () => {
     if (game.value) game.value = { ...game.value, state: 'STOPPED', crashed: false }
+    if (auth.user) refreshSaves()
     notify.success(t('游戏已关闭'))
   },
 })
@@ -391,7 +439,9 @@ async function saveEdit(name) {
 async function doSwitch(b) {
   const desc = b.label ? `「${b.label}」` : t('该备份')
   if (!await confirmAction(
-    t("切换当前存档到{0}？游戏目录里的存档会被这份备份覆盖，当前进度会先存成「切换前进度」，切错了可以再切回来。", desc),
+    auth.user
+      ? t("切换到{0}？系统会先备份当前进度，再替换本账号的存档。其他账号不受影响。", desc)
+      : t("切换当前存档到{0}？游戏目录里的存档会被这份备份覆盖，当前进度会先存成「切换前进度」，切错了可以再切回来。", desc),
     { title: t('切换存档'), confirmText: t('切换') },
   )) return
   savesBusy.value = true
@@ -429,7 +479,9 @@ async function doDelete(b) {
  */
 async function doRestoreOriginal() {
   if (!await confirmAction(
-    t("恢复到「{0}」？游戏目录里的存档会被导入时的初始状态覆盖。", saves.value.original),
+    auth.user
+      ? t("恢复个人初始存档？系统会先备份当前进度，再将本账号的进度重置到首次启动时。")
+      : t("恢复到「{0}」？游戏目录里的存档会被导入时的初始状态覆盖。", saves.value.original),
     { title: t('恢复初始存档'), confirmText: t('恢复') },
   )) return
   savesBusy.value = true
@@ -469,8 +521,12 @@ function openDirPicker() {
   dirPickerVisible.value = true
 }
 
-async function onDirsSaved() {
-  saves.value = mergeSaves(await api.listSaves(props.id))
+async function refreshSaves() {
+  const id = props.id
+  try {
+    const data = await api.listSaves(id)
+    if (id === props.id) saves.value = mergeSaves(data)
+  } catch (e) { notify.error(e.message) }
 }
 
 // ---------------- 游戏打包下载 ----------------
@@ -594,7 +650,13 @@ watch(gameLoading, async (v) => {
     <header class="topbar">
       <router-link :to="back" class="ghost-btn">{{ back.label }}</router-link>
       <div class="spacer" />
-      <router-link :to="`/game/${id}/edit`" class="ghost-btn gear-btn" :title="t('编辑此游戏')">{{ t("⚙ 编辑") }}</router-link>
+      <!-- 编辑是维护类功能，移动端路由会拦到「请用桌面端」，直接不显示入口 -->
+      <router-link
+        v-if="!isPhoneLayout && (!auth.enforcing || auth.user?.role === 'ADMIN')"
+        :to="`/game/${id}/edit`"
+        class="ghost-btn gear-btn"
+        :title="t('编辑此游戏')"
+      >{{ t("⚙ 编辑") }}</router-link>
     </header>
 
     <!-- 骨架与真实内容同尺寸（.hero-center 已是 16:9、按钮用 lg 高度），数据到达不跳变 -->
@@ -724,6 +786,7 @@ watch(gameLoading, async (v) => {
               class="btn primary sm"
               disabled
             >{{ t("游戏启动中…") }}</button>
+            <button v-else-if="occupied" class="btn sm" disabled>{{ t("其他账号正在游玩") }}</button>
             <button v-else-if="game.state === 'FAILED' || game.crashed" class="btn primary sm" :disabled="busy || !!action" @click="restart">
               {{ action?.action === 'start' ? t('启动中 ') + action.percent + '%' : t('重新启动') }}
             </button>
@@ -746,6 +809,7 @@ watch(gameLoading, async (v) => {
 
           <div v-if="!running && (game.state === 'FAILED' || game.crashed)" class="warn-box">
             {{ t("会话已退出（游戏自己关闭或崩溃）。游戏内进度若未存档会丢失， 点击「重新启动」重新拉起会话；存档可在下方「存档备份」里恢复。") }}</div>
+          <div v-else-if="occupied" class="muted-sm">{{ t("其他账号正在游玩，请等待游戏关闭") }}</div>
           <div v-else-if="!running" class="muted-sm" style="margin-top:14px">
             {{ t("游戏未启动，点击「启动游戏」开始会话。") }}</div>
 
@@ -765,7 +829,7 @@ watch(gameLoading, async (v) => {
               @click="selectMedia('cg')"
             >CG</button>
           </div>
-          <div class="hero-center">
+          <div :class="['hero-center', { 'hero-center-clickable': isPhoneLayout }]" @click="openLightbox">
             <MediaRotator
               v-if="coverShown"
               key="cover"
@@ -779,6 +843,7 @@ watch(gameLoading, async (v) => {
               sizes="(max-width: 900px) 100vw, 45vw"
               priority="high"
               original-only
+              @item-ready="onCoverItemReady"
             />
             <MediaRotator
               v-if="prefersCg"
@@ -834,7 +899,8 @@ watch(gameLoading, async (v) => {
           <h2>{{ t("游戏文件下载") }}</h2>
           <span class="muted-sm">{{ t("打包成 zip 后下载") }}</span>
         </div>
-        <p class="muted-sm">
+        <p v-if="auth.user" class="muted-sm">{{ t("游戏压缩包不含存档。请在下方单独下载个人备份。") }}</p>
+        <p v-else class="muted-sm">
           {{ t("把游戏目录原样打包。门户生成的") }}<code>game.env</code> {{ t("与") }}<code>wineprefix/</code>
           {{ t("不包含在内，换机器后需要重新接入。") }}</p>
         <p
@@ -847,7 +913,7 @@ watch(gameLoading, async (v) => {
           > {{ t("· 预计打包约 {0}", fmtDuration(packageEstimate.estimatedSeconds)) }}</span>
         </p>
         <div class="backup-bar" style="margin-top:12px;align-items:center">
-          <button class="btn" :disabled="downloadBusy || running" @click="prepareDownload">
+          <button class="btn" :disabled="downloadBusy || running || occupied" @click="prepareDownload">
             {{ downloadBusy
               ? t('打包中 ') + downloadPercent + '%'
               : (downloadJob?.state === 'READY' ? t('重新打包') : t('第一步：打包为 zip')) }}
@@ -898,13 +964,15 @@ watch(gameLoading, async (v) => {
           <template v-else>
             <span class="muted-sm">
               {{ t("存档目录：{0}", saves.saveDirs.length ? saves.saveDirs.join('、') : t('未找到')) }}</span>
-            <button class="link-btn" @click="openDirPicker">{{ t("手动选择") }}</button>
+            <button v-if="!auth.user || auth.user.role === 'ADMIN'" class="link-btn"
+                    :disabled="running || occupied" @click="openDirPicker">{{ t("手动选择") }}</button>
             <button class="link-btn" @click="savesOpen = !savesOpen">
               {{ savesOpen ? t('收起 ▴') : t('展开 ▾') }}
             </button>
           </template>
         </div>
 
+        <p v-if="auth.user" class="muted-sm">{{ t("首次启动会自动初始化个人存档，进度和备份仅当前账号可用。") }}</p>
         <!-- 存档还没回来：先占位，避免「暂无存档备份」闪一下再跳成列表 -->
         <SkeletonBlock v-if="savesLoading" :lines="2" :height="12" />
 
@@ -939,10 +1007,10 @@ watch(gameLoading, async (v) => {
               {{ t("立即备份") }}</button>
           </div>
 
-          <p v-if="!saves.saveDirs.length" class="muted-sm" style="margin-top:10px">
+          <p v-if="!saves.saveDirs.length && !auth.user" class="muted-sm" style="margin-top:10px">
             {{ t("游戏目录下没有 savedata_cn / savedata_jp / savedata / save 目录，无法备份。") }}</p>
 
-          <table v-else-if="saves.backups.length" class="saves">
+          <table v-if="saves.backups.length" class="saves">
             <thead>
               <tr>
                 <th>{{ t("时间") }}</th><th>{{ t("类型") }}</th><th>{{ t("标签与描述") }}</th><th>{{ t("大小") }}</th>
@@ -994,7 +1062,7 @@ watch(gameLoading, async (v) => {
                   </template>
                   <template v-else>
                     <button class="link-btn" :disabled="savesBusy" @click="downloadSave(b)">{{ t("下载") }}</button>
-                    <button class="link-btn" :disabled="savesBusy" @click="doSwitch(b)">{{ t("切换到此存档") }}</button>
+                    <button class="link-btn" :disabled="savesBusy || running || occupied" @click="doSwitch(b)">{{ t("切换到此存档") }}</button>
                     <button class="link-btn" :disabled="savesBusy" @click="startEdit(b)">{{ t("编辑") }}</button>
                     <!-- 原始存档 / 当前游玩中 / 无原始时的最后一份 都不可删，后端也会拒绝 -->
                     <button
@@ -1016,19 +1084,19 @@ watch(gameLoading, async (v) => {
             <div v-if="saves.original">
               <span class="muted-sm">
                 {{ t("原始存档：") }}<strong>{{ saves.original }}</strong>
-                　　{{ t("这是游戏导入时自动留底的初始状态，不可删除，存档出问题时用它回退。") }}</span>
+                　　{{ auth.user ? t("这是首次启动时创建的个人初始存档。") : t("这是游戏导入时自动留底的初始状态，不可删除，存档出问题时用它回退。") }}</span>
               <button
                 class="btn sm"
                 style="margin-left:10px"
-                :disabled="savesBusy || running"
+                :disabled="savesBusy || running || occupied"
                 @click="doRestoreOriginal"
               >{{ t("恢复初始存档") }}</button>
             </div>
-            <span v-else class="muted-sm">
+            <span v-else-if="!auth.user" class="muted-sm">
               {{ t("这个游戏没有原始存档备份（导入时未发现存档目录，或导入了不含存档的包）。") }}</span>
           </div>
 
-          <p class="muted-sm" style="margin-top:14px">
+          <p v-if="!auth.user" class="muted-sm" style="margin-top:14px">
             {{ t("切换前会自动对当前存档做一份") }}<code>pre-restore</code> {{ t("快照，切错了可以再切回来； 游戏运行中会拒绝切换（先关闭游戏）。「原始」是导入游戏时自动留存的原始存档。") }}</p>
         </template>
       </section>
@@ -1037,7 +1105,14 @@ watch(gameLoading, async (v) => {
         v-model:visible="dirPickerVisible"
         :game-id="props.id"
         :current-dirs="saves.saveDirNames"
-        @saved="onDirsSaved"
+        @saved="refreshSaves"
+      />
+
+      <!-- 大图灯箱：键盘 ← → / Esc 在桌面可用，触摸左右滑动在移动端可用 -->
+      <MediaLightbox
+        v-model:visible="lightboxVisible"
+        v-model:index="lightboxIndex"
+        :items="lightboxItems"
       />
     </template>
   </div>
@@ -1051,5 +1126,51 @@ watch(gameLoading, async (v) => {
 .sk-btn {
   /* 真实按钮用 var(--r-ctl)，全局 .sk-btn 的胶囊圆角会在数据到达时跳一下 */
   border-radius: var(--r-ctl);
+}
+
+/* 点大屏打开灯箱：光标提示可点，否则用户不知道这里能放大 */
+.hero-center-clickable { cursor: zoom-in; }
+
+/*
+ * 详情页移动端（MOBILE-PLAN §6.5）。
+ *
+ * 单列布局由 styles.css 的 .detail-hero（760px 断点）负责，这里只补窄屏下
+ * 会溢出的文字块与操作区。全部规则都在 700px 内，桌面端完全不受影响。
+ */
+@media (max-width: 700px) {
+  /* 状态行（分辨率 · 状态 · 时延）在窄屏会顶出容器，允许换行 */
+  .hero-left .sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /*
+   * 统计块：桌面每行是「label 左、value 右」两端对齐，窄屏下数值较长时
+   * 这一行放不下。允许单行内折行（label 与 value 各占一行），而不是
+   * 让数值溢出到卡片外。
+   */
+  .hero-left .stat {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .hero-left .stat-value {
+    overflow-wrap: anywhere;
+  }
+
+  /* 公司 / 汉化组 / 标签信息卡：标签列与值列在窄屏允许折行，不再单行省略 */
+  .meta-line {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .meta-values {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /*
+   * 启动 / 关闭按钮全宽由 styles.css 的 .hero-left .actions .btn 负责；
+   * 这里只把 .actions 的容器宽度铺满，避免它随内容收缩。
+   */
+  .hero-left .actions { width: 100%; }
 }
 </style>

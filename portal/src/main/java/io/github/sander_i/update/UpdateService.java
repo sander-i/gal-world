@@ -53,9 +53,9 @@ public class UpdateService {
     private volatile long cachedAt;
 
     public UpdateService(PathConfig paths, ObjectMapper mapper, ReleaseClient client,
-                         @Value("${galworld.version:dev}") String currentVersion,
-                         @Value("${galworld.update.enabled:true}") boolean enabled,
-                         @Value("${galworld.update.allow-override:false}") boolean allowOverride,
+                         @Value("${moeshelf.version:dev}") String currentVersion,
+                         @Value("${moeshelf.update.enabled:true}") boolean enabled,
+                         @Value("${moeshelf.update.allow-override:false}") boolean allowOverride,
                          UpdaterLauncher launcher) {
         this.paths = paths;
         this.mapper = mapper;

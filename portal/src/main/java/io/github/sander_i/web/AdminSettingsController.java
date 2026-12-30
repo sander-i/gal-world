@@ -77,6 +77,9 @@ public class AdminSettingsController {
             patch = Map.of();
         }
         for (String k : patch.keySet()) {
+            if (SettingsService.KEY_AUTH_ENABLED.equals(k)) {
+                return ResponseEntity.badRequest().body(Map.of("message", I18n.t("请通过登录模块操作切换状态")));
+            }
             if (!isAdminKey(k)) {
                 log.warn("运维设置修改被拒绝：来源 {} 非运维键 {}", req.getRemoteAddr(), k);
                 return ResponseEntity.badRequest()

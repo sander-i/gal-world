@@ -86,7 +86,7 @@
 `game.env` 加一行（`wow64` 构建已由一键部署装到 `~/.local/wine11`）：
 
 ```
-WINE_HOME=/home/<user>/galworld/.local/wine11
+WINE_HOME=/home/<user>/moeshelf/.local/wine11
 ```
 
 ### 2.2 结果
@@ -177,7 +177,7 @@ WARN: 窗口 1000x611 顶到屏幕高 616（Wine 钳制上限 596），底部画
 
 ### 4.3 结论
 
-**不实现，相关代码已移除。** `run-game.sh` 里的 `GALWORLD_DISMISS_UPDATE_DIALOG`
+**不实现，相关代码已移除。** `run-game.sh` 里的 `MOESHELF_DISMISS_UPDATE_DIALOG`
 开关与 `+msgbox` 探测通道在 0.1.0 之后删除。
 
 平台不提供「自动跳过补丁更新弹窗」这类协助能力：它本质是绕过发行方/汉化组的
@@ -256,13 +256,13 @@ D3D9 路径是活的，**DXVK 理论上可试**。但：
 
 ```bash
 # 1. 启动会话
-systemctl --user restart galworld-game@tenshi-reboot.service
+systemctl --user restart moeshelf-game@tenshi-reboot.service
 
 # 2. 等弹窗（约 10.8 秒）
 sleep 15
 
 # 3. 测 Ctrl 跳过帧率（需 Xvfb 已就绪）
-DISPLAY=:4 ~/galworld/venv/bin/python /tmp/probe.py 10
+DISPLAY=:4 ~/moeshelf/venv/bin/python /tmp/probe.py 10
 
 # 4. perf 采样主线程
 sudo perf record -F 999 -g -p <game-pid> -o /tmp/perf.data -- sleep 8

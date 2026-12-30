@@ -11,6 +11,7 @@ import io.github.sander_i.i18n.I18n;
 import io.github.sander_i.platform.ArtifactDownloader;
 import io.github.sander_i.platform.CommandRunner;
 import io.github.sander_i.platform.OsKind;
+import io.github.sander_i.platform.RuntimeMode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,7 +35,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -62,11 +62,15 @@ public class DeployService {
     private final ObjectMapper mapper = new ObjectMapper();
 
     private final ExecutorService queue = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "galworld-deploy");
+        Thread t = new Thread(r, "moeshelf-deploy");
         t.setDaemon(true);
         return t;
     });
-    private final AtomicBoolean busy = new AtomicBoolean(false);
+    /**
+     * 当前占用的 run。用对象身份而不是布尔值：finish 在推送终态前就释放，
+     * 旧的 worker finally 再释放时不能把新 run 的占用误清掉。
+     */
+    private final AtomicReference<DeployRun> active = new AtomicReference<>();
     private final Map<String, DeployRun> runs = new ConcurrentHashMap<>();
     /** stepId → 一次性确认令牌（5 分钟有效） */
     private final Map<String, Confirm> confirms = new ConcurrentHashMap<>();
@@ -79,14 +83,14 @@ public class DeployService {
     private int portalPort;
 
     /** 是否允许页面输入 sudo 密码（默认关闭，见文档 §15） */
-    @Value("${galworld.deploy.allow-sudo-password:false}")
+    @Value("${moeshelf.deploy.allow-sudo-password:false}")
     private boolean allowSudoPassword;
 
     /**
      * 固定提权入口。deploy.sh 会写到这个路径并配好 sudoers，只放行几个固定子命令；
      * 存在时 ADMIN 步骤走它，页面就不需要 sudo 密码。
      */
-    @Value("${galworld.deploy.sudo-wrapper:/usr/local/sbin/galworld-sudo}")
+    @Value("${moeshelf.deploy.sudo-wrapper:/usr/local/sbin/moeshelf-sudo}")
     private String sudoWrapper;
 
     /** stepId → 连续密码失败次数与锁定截止时间 */
@@ -133,7 +137,7 @@ public class DeployService {
                 java.util.List<String> lines = Files.readAllLines(p);
                 for (String line : lines.subList(0, Math.min(20, lines.size()))) {
                     java.util.regex.Matcher m = java.util.regex.Pattern
-                            .compile("#\\s*galworld-sudo-version:\\s*(\\d+)").matcher(line);
+                            .compile("#\\s*moeshelf-sudo-version:\\s*(\\d+)").matcher(line);
                     if (m.find()) {
                         version = Integer.valueOf(m.group(1));
                         break;
@@ -153,7 +157,7 @@ public class DeployService {
     public List<StepStatus> status() {
         OsKind os = OsKind.current();
         List<StepStatus> out = new ArrayList<>();
-        for (DeployStep s : steps.forOs(os)) {
+        for (DeployStep s : steps.forRuntime(os, RuntimeMode.current())) {
             ProbeState probe = probeOf(s);
             String lastRunId = lastRunByStep.getOrDefault(s.id(), "");
             DeployRun run = lastRunId.isEmpty() ? null : runs.get(lastRunId);
@@ -290,6 +294,11 @@ public class DeployService {
         if (s.os() != OsKind.current()) {
             throw new IllegalStateException(I18n.t("该步骤不适用于当前平台: {0}", s.os()));
         }
+        boolean activeRuntime = steps.forRuntime(s.os(), RuntimeMode.current())
+                .stream().anyMatch(step -> step.id().equals(s.id()));
+        if (!activeRuntime) {
+            throw new IllegalStateException(I18n.t("该步骤不适用于当前运行模式: {0}", s.id()));
+        }
         checkConfirm(s, confirmToken);
         if (sudoPassword != null) {
             if (!allowSudoPassword) {
@@ -308,13 +317,12 @@ public class DeployService {
                 throw new IllegalStateException(I18n.t("前置步骤未完成: {0}", req));
             }
         }
-        if (!busy.compareAndSet(false, true)) {
-            throw new IllegalStateException(I18n.t("已有部署任务在执行，请稍后再试"));
-        }
-
         String runId = "r-" + OffsetDateTime.now().format(java.time.format.DateTimeFormatter
                 .ofPattern("yyyyMMdd-HHmmss")) + "-" + UUID.randomUUID().toString().substring(0, 4);
         DeployRun run = new DeployRun(runId, stepId);
+        if (!active.compareAndSet(null, run)) {
+            throw new IllegalStateException(I18n.t("已有部署任务在执行，请稍后再试"));
+        }
         run.sudo(sudoPassword);
         runs.put(runId, run);
         lastRunByStep.put(stepId, runId);
@@ -325,7 +333,7 @@ public class DeployService {
             try {
                 execute(run, s);
             } finally {
-                busy.set(false);
+                release(run);
             }
         }));
         return runId;
@@ -390,11 +398,14 @@ public class DeployService {
         }
     }
 
+    private void release(DeployRun run) {
+        active.compareAndSet(run, null);
+    }
+
     private void finish(DeployRun run, DeployRun.State state, int exit, Path logFile,
                         StringBuilder tail, long t0) {
         run.exit(exit);
         run.log(I18n.t("结果: {0}", state + (exit >= 0 ? "（exit=" + exit + "）" : "")));
-        run.state(state);
         try {
             Files.createDirectories(logFile.getParent());
             Files.write(logFile, run.lines(), StandardCharsets.UTF_8);
@@ -414,6 +425,10 @@ public class DeployService {
         } catch (IOException e) {
             log.warn("写部署审计失败: {}", e.toString());
         }
+        // 先释放占用再推终态：前端收到 done 会立刻发起下一步，
+        // 若此时还占着会误报 409（NAS 慢盘写日志/审计时窗口更明显）。
+        release(run);
+        run.state(state);
     }
 
     /** Linux：逐行 sh -c；ADMIN 步骤统一加 sudo -n */

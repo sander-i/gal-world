@@ -6,15 +6,15 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 G=sample-game
-D="$HOME/galworld/games/$G"
-SRC="$HOME/galworld/bin/run-game.sh"
+D="$HOME/moeshelf/games/$G"
+SRC="$HOME/moeshelf/bin/run-game.sh"
 
 measure() {
   local tag="$1"
   sleep 32
   local pst pk
   pst=$(head -1 /proc/asound/card0/pcm0p/sub0/status 2>/dev/null | sed 's/state: //')
-  timeout 2 parecord -d "gal_${G}.monitor" --file-format=wav --rate=48000 --channels=2 --format=s16le /tmp/q.wav 2>/dev/null
+  timeout 2 parecord -d "moeshelf_${G}.monitor" --file-format=wav --rate=48000 --channels=2 --format=s16le /tmp/q.wav 2>/dev/null
   pk=$(python3 - <<'PY'
 import wave,struct
 try:
@@ -28,7 +28,7 @@ PY
 }
 
 cleanup() {
-  systemctl --user stop "galworld-game@$G.service" 2>/dev/null
+  systemctl --user stop "moeshelf-game@$G.service" 2>/dev/null
   for p in $(ps -eo pid,args | awk '/run-game\.sh|sample-game\.exe|winedbg|venv\/bin\/selkies/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done
   WINEPREFIX="$D/wineprefix" wineserver -k 2>/dev/null
   for p in $(ps -eo pid,args | awk '/Xvfb :2 / && !/awk/ {print $1}'); do kill "$p" 2>/dev/null; done

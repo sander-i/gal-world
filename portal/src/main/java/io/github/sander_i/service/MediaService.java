@@ -24,7 +24,7 @@ import java.util.Set;
  * 封面 / 图标上传。
  *
  * 只接受图片扩展名，按文件头校验真实类型（不看客户端声明的 Content-Type），
- * 存到 {@code ~/galworld/data/media/<gameId>/}，DB 里记录相对 URL。
+ * 存到 {@code ~/moeshelf/data/media/<gameId>/}，DB 里记录相对 URL。
  */
 @Service
 public class MediaService {

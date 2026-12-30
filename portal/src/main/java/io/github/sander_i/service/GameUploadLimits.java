@@ -14,7 +14,7 @@ import java.nio.charset.Charset;
  * 游戏上传/解压的各项上限。服务端是唯一权威，前端只通过
  * {@code GET /api/games/import/uploads/limits} 读取展示值。
  *
- * <p>默认值见 {@code application.yml} 的 {@code galworld.import.upload} 段，
+ * <p>默认值见 {@code application.yml} 的 {@code moeshelf.import.upload} 段，
  * 也可用同名环境变量覆盖。
  */
 @Component
@@ -33,17 +33,17 @@ public class GameUploadLimits {
     private final Charset zipCharset;
 
     public GameUploadLimits(
-            @Value("${galworld.import.upload.max-upload-bytes:21474836480}") long maxUploadBytes,
-            @Value("${galworld.import.upload.max-extracted-bytes:64424509440}") long maxExtractedBytes,
-            @Value("${galworld.import.upload.max-file-bytes:8589934592}") long maxFileBytes,
-            @Value("${galworld.import.upload.max-files:100000}") int maxFiles,
-            @Value("${galworld.import.upload.max-depth:12}") int maxDepth,
-            @Value("${galworld.import.upload.max-ratio:200}") int maxRatio,
-            @Value("${galworld.import.upload.chunk-size:8388608}") int chunkSize,
-            @Value("${galworld.import.upload.max-chunk-bytes:16777216}") int maxChunkBytes,
-            @Value("${galworld.import.upload.temp-ttl:24h}") String tempTtl,
-            @Value("${galworld.import.upload.disk-reserve-bytes:5368709120}") long diskReserveBytes,
-            @Value("${galworld.import.upload.zip-charset:GBK}") String zipCharset) {
+            @Value("${moeshelf.import.upload.max-upload-bytes:21474836480}") long maxUploadBytes,
+            @Value("${moeshelf.import.upload.max-extracted-bytes:64424509440}") long maxExtractedBytes,
+            @Value("${moeshelf.import.upload.max-file-bytes:8589934592}") long maxFileBytes,
+            @Value("${moeshelf.import.upload.max-files:100000}") int maxFiles,
+            @Value("${moeshelf.import.upload.max-depth:12}") int maxDepth,
+            @Value("${moeshelf.import.upload.max-ratio:200}") int maxRatio,
+            @Value("${moeshelf.import.upload.chunk-size:8388608}") int chunkSize,
+            @Value("${moeshelf.import.upload.max-chunk-bytes:16777216}") int maxChunkBytes,
+            @Value("${moeshelf.import.upload.temp-ttl:24h}") String tempTtl,
+            @Value("${moeshelf.import.upload.disk-reserve-bytes:5368709120}") long diskReserveBytes,
+            @Value("${moeshelf.import.upload.zip-charset:GBK}") String zipCharset) {
         this.maxUploadBytes = maxUploadBytes;
         this.maxExtractedBytes = maxExtractedBytes;
         this.maxFileBytes = maxFileBytes;

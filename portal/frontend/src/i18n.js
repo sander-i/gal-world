@@ -4,6 +4,7 @@
  */
 
 import { computed, ref } from 'vue'
+import { migrateStorage, storageKey } from './legacy-storage.js'
 
 /**
  * 前端国际化。
@@ -15,11 +16,11 @@ import { computed, ref } from 'vue'
  * 本机选择存 localStorage，优先于站点默认语言；`?lang=` 可临时切换，
  * 用于验收与截图，不写回存储。
  */
-export const LOCALE_STORAGE_KEY = 'galworld.locale'
+export const LOCALE_STORAGE_KEY = 'moeshelf.locale'
 export const DEFAULT_LOCALE = 'en'
 
 /** 请求头：后端 LocaleFilter 按它决定异常文案语言 */
-export const LOCALE_HEADER = 'X-GalWorld-Locale'
+export const LOCALE_HEADER = 'X-MoeShelf-Locale'
 
 /**
  * 兜底文案：只覆盖启动期与「语言包加载失败」这两个场景。
@@ -148,13 +149,13 @@ export function i18nReady() {
  *
  * index.html 里的 lang 与 title 是静态中文，切换语言时不更新的话，
  * 浏览器会按错误语言做断行与朗读，标签页标题也一直是中文。
- * 标题走语言包的「Gal 世界」键，缺译时回退原文。
+ * 标题走语言包的「MoeShelf」键，缺译时回退原文。
  */
 function applyDocumentLang(id) {
   if (typeof document === 'undefined') return
   document.documentElement.lang = id
-  const title = t('Gal 世界')
-  if (title && title !== 'Gal 世界') {
+  const title = t('MoeShelf')
+  if (title && title !== 'MoeShelf') {
     document.title = title
   }
 }
@@ -206,7 +207,7 @@ async function fetchPackOrFallback(id) {
 function pickInitialLocale() {
   const forced = normalizeLocale(new URLSearchParams(location.search).get('lang'))
   if (forced) return forced
-  const stored = normalizeLocale(localStorage.getItem(LOCALE_STORAGE_KEY))
+  const stored = normalizeLocale(migrateStorage(LOCALE_STORAGE_KEY, 'galworld.locale'))
   if (stored) return stored
   const detected = detectBrowserLocale(languages.value)
   if (detected) return detected
@@ -218,6 +219,19 @@ function pickInitialLocale() {
  *
  * 失败时保留兜底英文并记下错误，页面仍可渲染；设置页会提示「语言包加载失败」。
  */
+// 登录前 /api/i18n 也受保护。只在登录页按需加载对应的内置静态包。
+export async function loadLoginI18n() {
+  const packs = import.meta.glob('../../src/main/resources/i18n/*.json')
+  const available = ['en', 'ja', 'zh-CN', 'zh-TW']
+  languages.value = available.map(id => ({ id }))
+  const requested = pickInitialLocale()
+  const id = available.includes(requested) ? requested : DEFAULT_LOCALE
+  const pack = await packs[`../../src/main/resources/i18n/${id}.json`]()
+  messages.value = pack.default.messages
+  locale.value = id
+  applyDocumentLang(id)
+}
+
 export async function loadI18n() {
   loading.value = true
   loadError.value = ''
@@ -245,7 +259,7 @@ export async function setLocale(id, { persist = true } = {}) {
   try {
     messages.value = await fetchPackOrFallback(norm)
     locale.value = norm
-    if (persist) localStorage.setItem(LOCALE_STORAGE_KEY, norm)
+    if (persist) localStorage.setItem(storageKey(LOCALE_STORAGE_KEY), norm)
     applyDocumentLang(norm)
     await fireLocaleChange()
   } catch (e) {
@@ -264,7 +278,7 @@ export async function reloadI18n() {
  * 语言切换后需要重取服务端数据的回调。
  *
  * 后端返回的文案（部署步骤标题、环境信息、会话诊断…）是按请求时的
- * Accept-Language / X-GalWorld-Locale 翻译的，切换语言后已取到的那份
+ * Accept-Language / X-MoeShelf-Locale 翻译的，切换语言后已取到的那份
  * 仍是旧语言。页面注册一个重取函数即可，不必各自 watch locale。
  */
 const reloadHooks = new Set()

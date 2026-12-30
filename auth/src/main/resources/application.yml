@@ -1,0 +1,15 @@
+server:
+  address: 127.0.0.1
+  port: 0
+  shutdown: graceful
+spring:
+  datasource:
+    url: jdbc:h2:file:${moeshelf.auth.data}/accounts;TRACE_LEVEL_FILE=0
+    hikari:
+      maximum-pool-size: 3
+  sql:
+    init:
+      mode: always
+moeshelf:
+  auth:
+    version: '@project.version@'

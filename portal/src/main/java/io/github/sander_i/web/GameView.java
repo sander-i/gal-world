@@ -61,7 +61,7 @@ public record GameView(
                               String rotationMode, int rotationInterval,
                               String coverRotationMode, int coverRotationInterval,
                               String cgRotationMode, String cgRotationOrder,
-                              int cgRotationInterval) {
+                              int cgRotationInterval, String mediaMode) {
         return new GameView(
                 g.getId(),
                 g.getName(),
@@ -91,6 +91,6 @@ public record GameView(
                 cgRotationMode,
                 cgRotationOrder,
                 cgRotationInterval,
-                g.getMediaMode());
+                mediaMode);
     }
 }

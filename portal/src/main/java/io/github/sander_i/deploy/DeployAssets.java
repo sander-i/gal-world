@@ -37,7 +37,7 @@ public class DeployAssets {
         this.paths = paths;
     }
 
-    /** 需要安装到 ~/galworld/bin 的脚本 */
+    /** 需要安装到 ~/moeshelf/bin 的脚本 */
     public static final List<String> PULSE_BIN = List.of(
             "pulse-daemon.sh", "pulse-setup.sh", "selfcheck.sh");
     public static final List<String> GAME_BIN = List.of(
@@ -51,11 +51,11 @@ public class DeployAssets {
      * 没有 backup.sh 时 README 里的备份命令跑不起来。
      */
     public static final List<String> PORTAL_BIN = List.of(
-            "updater.sh", "backup.sh", "galworld", "gen-stream-cert.sh");
+            "updater.sh", "backup.sh", "moeshelf", "gen-stream-cert.sh");
     /** 需要安装到 ~/.config/systemd/user 的单元 */
-    public static final List<String> PULSE_UNITS = List.of("galworld-pulse.service");
-    public static final List<String> GAME_UNITS = List.of("galworld-game@.service");
-    public static final List<String> PORTAL_UNITS = List.of("galworld-portal.service");
+    public static final List<String> PULSE_UNITS = List.of("moeshelf-pulse.service");
+    public static final List<String> GAME_UNITS = List.of("moeshelf-game@.service");
+    public static final List<String> PORTAL_UNITS = List.of("moeshelf-portal.service");
 
     /** 按 token 安装对应资产，返回写入的文件数 */
     public int install(String token) throws IOException {
@@ -64,8 +64,18 @@ public class DeployAssets {
             case "install-game-units" -> bin(GAME_BIN) + units(GAME_UNITS);
             case "install-portal-scripts" -> bin(PORTAL_BIN);
             case "install-portal-unit" -> units(PORTAL_UNITS);
+            // 容器模式不写 systemd 单元，运行时脚本与门户运维脚本一次落盘
+            case "container-install-scripts" -> containerBin();
             default -> 0;
         };
+    }
+
+    private int containerBin() throws IOException {
+        List<String> names = new java.util.ArrayList<>();
+        names.addAll(PULSE_BIN);
+        names.addAll(GAME_BIN);
+        names.addAll(PORTAL_BIN);
+        return bin(names);
     }
 
     private int bin(List<String> names) throws IOException {
@@ -83,7 +93,7 @@ public class DeployAssets {
     }
 
     private int units(List<String> names) throws IOException {
-        Path dir = Path.of(System.getProperty("galworld.deploy.unit-dir",
+        Path dir = Path.of(System.getProperty("moeshelf.deploy.unit-dir",
                 Path.of(System.getProperty("user.home"), ".config", "systemd", "user").toString()));
         Files.createDirectories(dir);
         int n = 0;

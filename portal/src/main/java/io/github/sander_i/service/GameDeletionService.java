@@ -33,7 +33,7 @@ import java.util.stream.Stream;
  *  - games/&lt;id&gt;.meta（封面、图标、宣传 CG）
  *  - games/&lt;id&gt;/game.env（注册文件）
  *
- * 保留 games/&lt;id&gt;/ 里的游戏本体，之后仍可用 galworld add 重新注册。
+ * 保留 games/&lt;id&gt;/ 里的游戏本体，之后仍可用 moeshelf add 重新注册。
  * 删除 game.env 是必须的：扫描器只认 env 文件，留着它下次列表刷新就会把游戏加回来。
  */
 @Service
@@ -75,6 +75,7 @@ public class GameDeletionService {
 
         // 运行中的会话先停掉，否则删除注册信息后还剩一个野进程
         var status = sessionService.status(gameId, game.getPort());
+        if (status.state() == SessionService.State.BUSY) throw new SessionService.Conflict();
         if (status.state() == SessionService.State.RUNNING) {
             log.info("删除游戏 {} 前先停止会话", gameId);
             sessionService.stop(gameId, game.getPort());

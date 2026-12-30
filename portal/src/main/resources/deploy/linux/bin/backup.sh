@@ -2,25 +2,33 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 配置备份 / 恢复
+# MoeShelf - 配置备份 / 恢复
 # 用法:
 #   backup.sh            创建带时间戳的配置快照
 #   backup.sh list       列出已有快照
 #   backup.sh restore [快照名]   恢复（缺省用最新快照）
 #
 # 备份范围（不含游戏本体与 wineprefix 的字体/驱动文件，那两者体积大且可重建）:
-#   ~/galworld/bin/*            启动脚本
-#   ~/galworld/games/*/game.env 每游戏参数
-#   ~/galworld/games/*/wineprefix/{user,system}.reg  注册表（字体映射/代码页等修复）
-#   ~/galworld/data/templates/  原始游戏配置模板
-#   ~/galworld/data/certs/      TLS 证书
+#   ~/moeshelf/bin/*            启动脚本
+#   ~/moeshelf/games/*/game.env 每游戏参数
+#   ~/moeshelf/games/*/wineprefix/{user,system}.reg  注册表（字体映射/代码页等修复）
+#   ~/moeshelf/data/templates/  原始游戏配置模板
+#   ~/moeshelf/data/certs/      TLS 证书
 #   ~/.config/systemd/user/     systemd 单元
 #   ~/.config/pulse/            pulse 配置
 
 set -euo pipefail
 
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
-BKROOT="$GALROOT/data/backups"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
+BKROOT="$MOESHELFROOT/data/backups"
 STAMP=$(date '+%Y%m%d-%H%M%S')
 
 usage() { sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -30,10 +38,10 @@ do_backup() {
   mkdir -p "$dir"
 
   # 脚本
-  [[ -d "$GALROOT/bin" ]] && cp -a "$GALROOT/bin" "$dir/bin"
+  [[ -d "$MOESHELFROOT/bin" ]] && cp -a "$MOESHELFROOT/bin" "$dir/bin"
   # 每游戏参数
   mkdir -p "$dir/games"
-  for e in "$GALROOT"/games/*/game.env; do
+  for e in "$MOESHELFROOT"/games/*/game.env; do
     [[ -f "$e" ]] || continue
     local g; g=$(basename "$(dirname "$e")")
     mkdir -p "$dir/games/$g"
@@ -44,7 +52,7 @@ do_backup() {
   # 丢了会导致中文变方框 / 名字变 ? 且很难查。字体文件本身不进快照
   # （每个 4MB×3，且 wine-fonts.sh 在每次启动时会幂等重建）。
   local regs=0
-  for p in "$GALROOT"/games/*/wineprefix; do
+  for p in "$MOESHELFROOT"/games/*/wineprefix; do
     [[ -d "$p" ]] || continue
     local g; g=$(basename "$(dirname "$p")")
     mkdir -p "$dir/wineprefix/$g"
@@ -53,14 +61,14 @@ do_backup() {
   done
   [[ "$regs" -gt 0 ]] && echo "wineprefix_regs=$regs" >> "$dir/MANIFEST.tmp"
   # 模板与证书
-  [[ -d "$GALROOT/data/templates" ]] && cp -a "$GALROOT/data/templates" "$dir/templates"
-  [[ -d "$GALROOT/data/certs" ]] && cp -a "$GALROOT/data/certs" "$dir/certs"
+  [[ -d "$MOESHELFROOT/data/templates" ]] && cp -a "$MOESHELFROOT/data/templates" "$dir/templates"
+  [[ -d "$MOESHELFROOT/data/certs" ]] && cp -a "$MOESHELFROOT/data/certs" "$dir/certs"
   # systemd / pulse
   [[ -d "$HOME/.config/systemd/user" ]] && cp -a "$HOME/.config/systemd/user" "$dir/systemd-user"
   [[ -d "$HOME/.config/pulse" ]] && cp -a "$HOME/.config/pulse" "$dir/pulse"
 
   # 门户数据：优先用 JSON 导出（运行中也安全），失败再退回文件拷贝
-  local portal_db="$GALROOT/data/portal/gal-world.mv.db"
+  local portal_db="$MOESHELFROOT/data/portal/moeshelf.mv.db"
   if curl -sk --max-time 20 -o "$dir/portal-export.json" \
        "https://127.0.0.1:8088/api/export" 2>/dev/null \
      && grep -q '"games"' "$dir/portal-export.json" 2>/dev/null; then
@@ -68,7 +76,7 @@ do_backup() {
   elif [[ -f "$portal_db" ]]; then
     rm -f "$dir/portal-export.json"
     mkdir -p "$dir/portal"
-    if cp "$portal_db" "$dir/portal/gal-world.mv.db" 2>/dev/null; then
+    if cp "$portal_db" "$dir/portal/moeshelf.mv.db" 2>/dev/null; then
       echo "portal_db=raw-copy" >> "$dir/MANIFEST.tmp"
     else
       echo "WARN: 门户数据库备份失败" >&2
@@ -77,7 +85,7 @@ do_backup() {
   # 媒体文件（封面/图标/CG）：视频可达上百 MB，备份只收图片与元数据，
   # 视频体积大且可重新上传，打包进来会让快照从 3 MB 涨到近百 MB。
   # 媒体位置是 games/<id>.meta/media/，备份时保留该结构
-  local media_root="$GALROOT/games"
+  local media_root="$MOESHELFROOT/games"
   if compgen -G "$media_root/*.meta/media/*" >/dev/null 2>&1; then
     mkdir -p "$dir/media"
     while IFS= read -r f; do
@@ -92,8 +100,8 @@ do_backup() {
   {
     echo "created_at=$STAMP"
     echo "host=$(hostname)"
-    echo "galworld_root=$GALROOT"
-    echo "selkies=$("$GALROOT/venv/bin/selkies" --version 2>/dev/null || echo unknown)"
+    echo "moeshelf_root=$MOESHELFROOT"
+    echo "selkies=$("$MOESHELFROOT/venv/bin/selkies" --version 2>/dev/null || echo unknown)"
     echo "wine=$(wine --version 2>/dev/null || echo unknown)"
     echo "pulse=$(pulseaudio --version 2>/dev/null || echo unknown)"
   } > "$dir/MANIFEST"
@@ -166,28 +174,28 @@ do_restore() {
   echo "--- 先对当前状态做一次快照"
   do_backup >/dev/null 2>&1 || true
 
-  for g in "$GALROOT"/games/*/; do
+  for g in "$MOESHELFROOT"/games/*/; do
     local name; name=$(basename "$g")
     # <id>.meta 是附属数据目录，没有对应服务
     [[ "$name" == *.meta ]] && continue
-    systemctl --user stop "galworld-game@$name.service" 2>/dev/null || true
+    systemctl --user stop "moeshelf-game@$name.service" 2>/dev/null || true
   done
-  systemctl --user stop galworld-pulse.service 2>/dev/null || true
+  systemctl --user stop moeshelf-pulse.service 2>/dev/null || true
 
-  [[ -d "$src/bin" ]] && cp -a "$src/bin/." "$GALROOT/bin/"
+  [[ -d "$src/bin" ]] && cp -a "$src/bin/." "$MOESHELFROOT/bin/"
   if [[ -d "$src/games" ]]; then
     for d in "$src/games"/*/; do
       local g; g=$(basename "$d")
-      [[ -f "$d/game.env" ]] && cp -a "$d/game.env" "$GALROOT/games/$g/game.env"
+      [[ -f "$d/game.env" ]] && cp -a "$d/game.env" "$MOESHELFROOT/games/$g/game.env"
     done
   fi
-  [[ -d "$src/templates" ]] && cp -a "$src/templates/." "$GALROOT/data/templates/"
-  [[ -d "$src/certs" ]] && cp -a "$src/certs/." "$GALROOT/data/certs/"
+  [[ -d "$src/templates" ]] && cp -a "$src/templates/." "$MOESHELFROOT/data/templates/"
+  [[ -d "$src/certs" ]] && cp -a "$src/certs/." "$MOESHELFROOT/data/certs/"
   # wineprefix 注册表：必须在 wineserver 停掉之后覆盖，否则会被运行中的 Wine 写回
   if [[ -d "$src/wineprefix" ]]; then
     for d in "$src/wineprefix"/*/; do
       local g; g=$(basename "$d")
-      local pfx="$GALROOT/games/$g/wineprefix"
+      local pfx="$MOESHELFROOT/games/$g/wineprefix"
       [[ -d "$pfx" ]] || continue
       WINEPREFIX="$pfx" wineserver -k 2>/dev/null || true
       cp -a "$d/user.reg" "$pfx/user.reg" 2>/dev/null || true
@@ -197,16 +205,16 @@ do_restore() {
   # media 保留 <id>.meta/media/ 结构，直接按目录覆盖回去
   if [[ -d "$src/media" ]]; then
     while IFS= read -r d; do
-      mkdir -p "$GALROOT/games/$(dirname "$d")"
+      mkdir -p "$MOESHELFROOT/games/$(dirname "$d")"
     done < <(cd "$src/media" && find . -type d | sed 's|^\./||')
-    cp -a "$src/media/." "$GALROOT/games/" 2>/dev/null || true
+    cp -a "$src/media/." "$MOESHELFROOT/games/" 2>/dev/null || true
   fi
   [[ -d "$src/systemd-user" ]] && cp -a "$src/systemd-user/." "$HOME/.config/systemd/user/"
   [[ -d "$src/pulse" ]] && cp -a "$src/pulse/." "$HOME/.config/pulse/"
 
-  chmod +x "$GALROOT"/bin/* 2>/dev/null || true
+  chmod +x "$MOESHELFROOT"/bin/* 2>/dev/null || true
   systemctl --user daemon-reload
-  systemctl --user start galworld-pulse.service
+  systemctl --user start moeshelf-pulse.service
 
   # 等 pulse 真正可用并带 audio 组，再起游戏；否则 module-alsa-source 建不出来
   local i ok=0
@@ -230,13 +238,13 @@ do_restore() {
     echo "WARN: pulseaudio 未在 30s 内就绪" >&2
   fi
 
-  for g in "$GALROOT"/games/*/; do
+  for g in "$MOESHELFROOT"/games/*/; do
     local name; name=$(basename "$g")
-    [[ -f "$g/game.env" ]] && systemctl --user start "galworld-game@$name.service"
+    [[ -f "$g/game.env" ]] && systemctl --user start "moeshelf-game@$name.service"
   done
   sleep 5
   echo "恢复完成，当前服务："
-  "$GALROOT"/bin/galworld list 2>/dev/null || true
+  "$MOESHELFROOT"/bin/moeshelf list 2>/dev/null || true
 }
 
 case "${1:-backup}" in

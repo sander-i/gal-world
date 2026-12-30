@@ -19,7 +19,7 @@ permissions:
 env:
   # 升级下限是策略值，不是产品版本：低于该版本的安装不能自动升级；
   # jar/H2 结构不兼容时抬高它。产品版本只来自 portal/pom.xml。
-  MIN_FROM_VERSION: ${{ vars.GALWORLD_MIN_FROM_VERSION || '0.0.1' }}
+  MIN_FROM_VERSION: ${{ vars.MOESHELF_MIN_FROM_VERSION || '0.0.1' }}
 
 jobs:
   release:
@@ -48,7 +48,7 @@ jobs:
           VERSION="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "jar=gal-world-portal-$VERSION.jar" >> "$GITHUB_OUTPUT"
+          echo "jar=moeshelf-portal-$VERSION.jar" >> "$GITHUB_OUTPUT"
 
       # 版本号唯一来源是 portal/pom.xml。忘了改就推 tag 的话，会发布一个「tag 说 X.Y.Z、
       # jar 说旧版本」的包：更新器按 manifest 版本比对，版本偏低会被当成无需升级。
@@ -58,7 +58,7 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           POM_VER="$(awk '
-            /<artifactId>[[:space:]]*gal-world-portal[[:space:]]*<\/artifactId>/ { found = 1; next }
+            /<artifactId>[[:space:]]*moeshelf-portal[[:space:]]*<\/artifactId>/ { found = 1; next }
             found && /<version>/ {
               sub(/^[[:space:]]*<version>[[:space:]]*/, "")
               sub(/[[:space:]]*<\/version>.*$/, "")
@@ -82,6 +82,7 @@ jobs:
         run: |
           chmod +x ./mvnw
           ./mvnw -q -B -DskipTests -f portal/pom.xml package
+          ./mvnw -q -B -DskipTests -Drevision="${{ steps.ver.outputs.version }}" -f auth/pom.xml package
 
       - name: 生成发布物
         id: gen
@@ -93,16 +94,19 @@ jobs:
           set -euo pipefail
           DIST="dist"; rm -rf "$DIST"; mkdir -p "$DIST"
           cp "portal/target/$JAR" "$DIST/$JAR"
+          AUTH_JAR="moeshelf-auth-$VERSION.jar"
+          cp "auth/target/$AUTH_JAR" "$DIST/$AUTH_JAR"
+          AUTH_SHA="$(sha256sum "$DIST/$AUTH_JAR" | awk '{print $1}')"
           cp LICENSE "$DIST/LICENSE"
           cp THIRD-PARTY-NOTICES.md "$DIST/THIRD-PARTY-NOTICES.md"
           SIZE="$(stat -c %s "$DIST/$JAR")"
           SHA="$(sha256sum "$DIST/$JAR" | awk '{print $1}')"
           printf '%s  %s\n' "$SHA" "$JAR" > "$DIST/$JAR.sha256"
-          printf '{"schemaVersion":1,"version":"%s","tag":"%s","artifact":{"name":"%s","size":%s,"sha256":"%s"},"minFromVersion":"%s","dbSchema":1,"notes":"","rollbackNotes":"启动失败时恢复 pre-update 备份的 jar 与 H2"}\n' \
-            "$VERSION" "$TAG" "$JAR" "$SIZE" "$SHA" "$MIN_FROM_VERSION" > "$DIST/release-manifest.json"
+          printf '{"schemaVersion":1,"version":"%s","tag":"%s","artifact":{"name":"%s","size":%s,"sha256":"%s"},"modules":{"auth":{"version":"%s","file":"%s","sha256":"%s"}},"minFromVersion":"%s","dbSchema":1,"notes":"","rollbackNotes":"启动失败时恢复 pre-update 备份的 jar 与 H2"}\n' \
+            "$VERSION" "$TAG" "$JAR" "$SIZE" "$SHA" "$VERSION" "$AUTH_JAR" "$AUTH_SHA" "$MIN_FROM_VERSION" > "$DIST/release-manifest.json"
           {
             echo "assets<<ASSETS"
-            printf '%s\n' "$JAR" "$JAR.sha256" release-manifest.json LICENSE THIRD-PARTY-NOTICES.md
+            printf '%s\n' "$JAR" "$JAR.sha256" "$AUTH_JAR" release-manifest.json LICENSE THIRD-PARTY-NOTICES.md
             echo "ASSETS"
           } >> "$GITHUB_OUTPUT"
 
@@ -115,7 +119,7 @@ jobs:
           EMBEDDED="$(unzip -p "dist/$JAR" BOOT-INF/classes/application.yml \
             | awk '/^[[:space:]]+version:/ && !found { print $2; found = 1 }')"
           [[ "$EMBEDDED" == "$VERSION" ]] || {
-            echo "::error::jar 内 galworld.version=${EMBEDDED:-<空>} 与 VERSION=$VERSION 不一致"; exit 1; }
+            echo "::error::jar 内 moeshelf.version=${EMBEDDED:-<空>} 与 VERSION=$VERSION 不一致"; exit 1; }
 
       - name: 创建 Release 并上传资产
         env:
@@ -134,6 +138,7 @@ jobs:
               --verify-tag \
               "dist/$JAR" \
               "dist/$JAR.sha256" \
+              "dist/moeshelf-auth-$VERSION.jar" \
               dist/release-manifest.json \
               dist/LICENSE \
               dist/THIRD-PARTY-NOTICES.md
@@ -144,6 +149,7 @@ jobs:
               --verify-tag \
               "dist/$JAR" \
               "dist/$JAR.sha256" \
+              "dist/moeshelf-auth-$VERSION.jar" \
               dist/release-manifest.json \
               dist/LICENSE \
               dist/THIRD-PARTY-NOTICES.md

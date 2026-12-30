@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 sander
+#
+# 先构建 jar：
+#   (cd portal/frontend && npm ci && npm run build)
+#   (cd portal && mvn -DskipTests package)
+# 然后在本目录：
+#   docker compose up -d --build
+#
+# 宿主机必须先加载 snd-aloop，否则容器内看不到回环声卡：
+#   sudo modprobe snd-aloop
+#   # 开机自动加载：echo snd-aloop | sudo tee /etc/modules-load.d/moeshelf-snd-aloop.conf
+
+services:
+  moeshelf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: moeshelf:local
+    container_name: moeshelf
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    devices:
+      - "/dev/snd:/dev/snd"
+    volumes:
+      - "./data:/data"
+    environment:
+      MOESHELF_ROOT: /data
+      MOESHELF_PORTAL_PORT: "8088"
+      XDG_RUNTIME_DIR: /data/data/run
+      # 自动检测通常已经足够；需要强制时取消注释：
+      # MOESHELF_DEPLOY_MODE: container
+      # 元件仓库（内网 Nexus / 私有镜像）在这里配置：
+      # MOESHELF_ARTIFACT_NEXUS: http://nexus:8081/repository/moeshelf-artifacts
+      # MOESHELF_ARTIFACT_USER: moeshelf
+      # MOESHELF_ARTIFACT_PASS: change-me
+      # MOESHELF_ARTIFACT_MIRRORS: https://gh-proxy.com,https://ghfast.top

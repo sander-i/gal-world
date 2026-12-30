@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World Portal —— Windows 远程更新器
+  MoeShelf Portal —— Windows 远程更新器
 
 .DESCRIPTION
   请求模式（默认，无 -Jar/-JarUrl）：读取 <Root>\data\update-request.json，
@@ -23,25 +23,25 @@
   手工模式：可选，校验新 jar 的 SHA256。
 
 .PARAMETER Root
-  安装根目录，默认 %USERPROFILE%\galworld。
+  安装根目录，默认 %USERPROFILE%\moeshelf。
 
 .PARAMETER Port
   门户端口，默认 8088；用于停服等待与冒烟。
 
 .PARAMETER Scheme
-  冒烟使用的协议，http 或 https；未指定时按 GALWORLD_TLS 推断。
+  冒烟使用的协议，http 或 https；未指定时按 MOESHELF_TLS 推断。
 
 .PARAMETER TaskName
-  计划任务名，默认 GalWorldPortal；不存在时直接拉起 java。
+  计划任务名，默认 MoeShelfPortal；不存在时直接拉起 java。
 
 .PARAMETER BackupKeep
   保留的备份份数，默认 3。
 
 .EXAMPLE
-  powershell -File update-portal.ps1 -Root C:\Users\me\galworld -Port 8088 -Scheme http
+  powershell -File update-portal.ps1 -Root C:\Users\me\moeshelf -Port 8088 -Scheme http
 
 .EXAMPLE
-  .\update-portal.ps1 -Jar ..\..\portal\target\gal-world-portal-<version>.jar
+  .\update-portal.ps1 -Jar ..\..\portal\target\moeshelf-portal-<version>.jar
 #>
 
 # SPDX-License-Identifier: MIT
@@ -56,11 +56,11 @@ param(
   [Parameter(ParameterSetName = 'Url')]
   [Parameter(ParameterSetName = 'File')]
   [string]$Sha256,
-  [string]$Root = (Join-Path $env:USERPROFILE 'galworld'),
+  [string]$Root = (Join-Path $env:USERPROFILE 'moeshelf'),
   [int]$Port = 8088,
   [ValidateSet('http', 'https')]
   [string]$Scheme,
-  [string]$TaskName = 'GalWorldPortal',
+  [string]$TaskName = 'MoeShelfPortal',
   [int]$BackupKeep = 3
 )
 
@@ -73,16 +73,39 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $IsRequest = $PSCmdlet.ParameterSetName -eq 'Request'
+$rootExplicit = $PSBoundParameters.ContainsKey('Root')
+if (-not $rootExplicit) {
+  if ($env:MOESHELF_ROOT) { $Root = $env:MOESHELF_ROOT }
+  elseif ($env:GALWORLD_ROOT) { $Root = $env:GALWORLD_ROOT }
+  elseif (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'moeshelf')) -and
+      (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'galworld'))) {
+    $Root = Join-Path $env:USERPROFILE 'galworld'
+  }
+}
+$taskExplicit = $PSBoundParameters.ContainsKey('TaskName')
+if (-not $taskExplicit -and -not (Get-ScheduledTask -TaskName 'MoeShelfPortal' -ErrorAction SilentlyContinue) -and
+    (Get-ScheduledTask -TaskName 'GalWorldPortal' -ErrorAction SilentlyContinue)) {
+  $TaskName = 'GalWorldPortal'
+}
 if (-not $Scheme) {
-  $Scheme = if ($env:GALWORLD_TLS -eq 'true') { 'https' } else { 'http' }
+  $tlsEnv = if ($env:MOESHELF_TLS) { $env:MOESHELF_TLS } else { $env:GALWORLD_TLS }
+  $Scheme = if ($tlsEnv -eq 'true') { 'https' } else { 'http' }
 }
 
 $Root = [System.IO.Path]::GetFullPath($Root)
 $Lib = Join-Path $Root 'lib'
-$TargetJar = Join-Path $Lib 'gal-world-portal.jar'
+$TargetJar = Join-Path $Lib 'moeshelf-portal.jar'
+if (-not (Test-Path -LiteralPath $TargetJar) -and
+    (Test-Path -LiteralPath (Join-Path $Lib 'gal-world-portal.jar'))) {
+  $TargetJar = Join-Path $Lib 'gal-world-portal.jar'
+}
 $DataDir = Join-Path $Root 'data'
-$DbPath = Join-Path $DataDir 'portal\gal-world.mv.db'
-$DbBase = Join-Path $DataDir 'portal\gal-world'
+$DbPath = Join-Path $DataDir 'portal\moeshelf.mv.db'
+if (-not (Test-Path -LiteralPath $DbPath) -and
+    (Test-Path -LiteralPath (Join-Path $DataDir 'portal\gal-world.mv.db'))) {
+  $DbPath = Join-Path $DataDir 'portal\gal-world.mv.db'
+}
+$DbBase = $DbPath.Substring(0, $DbPath.Length - '.mv.db'.Length)
 $Req = Join-Path $DataDir 'update-request.json'
 $Status = Join-Path $DataDir 'update-status.json'
 $LogFile = Join-Path $DataDir 'update.log'
@@ -91,11 +114,13 @@ $BackupRoot = Join-Path $DataDir 'backups'
 $BaseUrl = "${Scheme}://127.0.0.1:$Port"
 # 更新源优先级：环境变量 > Portal 写入的请求文件 > 内置默认值。
 # 连不上默认站时把请求文件里的 releaseApi 换掉即可，不必改这个脚本。
-$ApiFromEnv = $env:GALWORLD_UPDATE_API
-$DefaultApi = 'https://gitee.com/api/v5/repos/sander-o/gal-world'
+$ApiFromEnv = if ($env:MOESHELF_UPDATE_API) { $env:MOESHELF_UPDATE_API }
+  elseif ($env:GALWORLD_UPDATE_API) { $env:GALWORLD_UPDATE_API } else { $null }
+$DefaultApi = 'https://api.github.com/repos/sander-i/moeshelf'
 $Api = ''
 # 令牌只从环境变量读取，不写日志、不进 argv
-$Token = $env:GALWORLD_UPDATE_TOKEN
+$Token = if ($env:MOESHELF_UPDATE_TOKEN) { $env:MOESHELF_UPDATE_TOKEN }
+  else { $env:GALWORLD_UPDATE_TOKEN }
 
 $script:Phase = ''
 $script:Terminal = $false
@@ -298,9 +323,9 @@ function Start-Portal {
   if (-not $java) {
     throw '找不到 JDK 17+；请设置 JAVA_HOME 或安装到 Program Files\Java'
   }
-  # 直接启动必须把根目录与端口传给子进程，否则会用到默认 %USERPROFILE%\galworld
-  $env:GALWORLD_ROOT = $Root
-  $env:GALWORLD_PORTAL_PORT = "$Port"
+  # 直接启动必须把根目录与端口传给子进程，否则会用到默认 %USERPROFILE%\moeshelf
+  $env:MOESHELF_ROOT = $Root
+  $env:MOESHELF_PORTAL_PORT = "$Port"
   Start-Process -FilePath $java -WorkingDirectory $Root -WindowStyle Hidden -ArgumentList @(
     '-Xms128m', '-Xmx512m', '-Dfile.encoding=UTF-8', '-jar', "`"$TargetJar`""
   ) | Out-Null
@@ -345,7 +370,7 @@ function Invoke-Rollback {
   $script:PortalStopped = $true
   $script:PortalStarted = $false
 
-  $jarBackup = Join-Path $script:BackupDir 'gal-world-portal.jar'
+  $jarBackup = Join-Path $script:BackupDir 'moeshelf-portal.jar'
   if (-not (Test-Path -LiteralPath $jarBackup)) {
     Write-Phase 'failed' "回滚失败：备份缺少 jar，服务已停止，需人工恢复: $($script:BackupDir)"
     exit 1
@@ -353,11 +378,11 @@ function Invoke-Rollback {
   Copy-Item -LiteralPath $jarBackup -Destination "$TargetJar.tmp" -Force
   Move-Item -LiteralPath "$TargetJar.tmp" -Destination $TargetJar -Force
 
-  $dbBackup = Join-Path $script:BackupDir 'gal-world.mv.db'
+  $dbBackup = Join-Path $script:BackupDir 'moeshelf.mv.db'
   if (Test-Path -LiteralPath $dbBackup) {
     Copy-Item -LiteralPath $dbBackup -Destination "$DbPath.tmp" -Force
     Move-Item -LiteralPath "$DbPath.tmp" -Destination $DbPath -Force
-    # H2 残留文件是 gal-world.trace.db / gal-world.lock.db，去掉 .mv.db 后缀再拼
+    # H2 残留文件是 moeshelf.trace.db / moeshelf.lock.db，去掉 .mv.db 后缀再拼
     Remove-Item -LiteralPath "$DbBase.trace.db", "$DbBase.lock.db" `
       -Force -ErrorAction SilentlyContinue
   }
@@ -381,7 +406,7 @@ function Invoke-Rollback {
 }
 
 try {
-  $mutex = New-Object System.Threading.Mutex($false, 'Local\GalWorldUpdater')
+  $mutex = New-Object System.Threading.Mutex($false, 'Local\MoeShelfUpdater')
   try {
     $acquired = $mutex.WaitOne(0)
   } catch [System.Threading.AbandonedMutexException] {
@@ -472,7 +497,7 @@ try {
       throw "当前版本 $($script:Current) 低于 minFromVersion $minFrom"
     }
     $wantName = [string]$man.artifact.name
-    if (-not $wantName) { $wantName = "gal-world-portal-$($script:Target).jar" }
+    if (-not $wantName) { $wantName = "moeshelf-portal-$($script:Target).jar" }
     $jarAsset = $rel.assets | Where-Object { $_.name -eq $wantName } | Select-Object -First 1
     if (-not $jarAsset) { throw "Release 缺少 $wantName" }
     Write-Phase 'downloading' "下载 $($jarAsset.browser_download_url)"
@@ -510,10 +535,10 @@ try {
   $script:BackupDir = Join-Path $BackupRoot "pre-update-$($script:Current)-$stamp"
   New-Item -ItemType Directory -Force -Path $script:BackupDir | Out-Null
   Copy-Item -LiteralPath $TargetJar `
-    -Destination (Join-Path $script:BackupDir 'gal-world-portal.jar') -Force
+    -Destination (Join-Path $script:BackupDir 'moeshelf-portal.jar') -Force
   if (Test-Path -LiteralPath $DbPath) {
     Copy-Item -LiteralPath $DbPath `
-      -Destination (Join-Path $script:BackupDir 'gal-world.mv.db') -Force
+      -Destination (Join-Path $script:BackupDir 'moeshelf.mv.db') -Force
   }
 
   Write-Phase 'replacing' '替换 jar'

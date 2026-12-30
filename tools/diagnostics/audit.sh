@@ -8,7 +8,7 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u)
 G=${1:-sample-game}
 
 echo "########## 1. 服务与进程 ##########"
-systemctl --user is-active "galworld-game@$G.service"
+systemctl --user is-active "moeshelf-game@$G.service"
 echo "--- selkies 实际命令行:"
 ps -eo pid,args | grep -E "venv/bin/selkies" | grep -v grep | head -2
 echo "--- wine 进程:"
@@ -36,14 +36,14 @@ echo
 echo "########## 4. pulse 侧 ##########"
 pactl list short modules | grep -E "module-alsa-source|module-loopback"
 echo "--- sinks/sources:"
-pactl list short sinks | grep gal
-pactl list short sources | grep gal
+pactl list short sinks | grep moeshelf
+pactl list short sources | grep moeshelf
 echo "--- 挂到 sink 上的播放流:"
 pactl list sink-inputs 2>/dev/null | grep -E "Sink Input|Sink:|application.name|sample spec|Corked" | head -20
 
 echo
 echo "########## 5. 采集电平（唯一真相） ##########"
-for src in "gal_${G}_in" "gal_${G}.monitor"; do
+for src in "moeshelf_${G}_in" "moeshelf_${G}.monitor"; do
   timeout 3 parecord -d "$src" --file-format=wav --rate=48000 --channels=2 --format=s16le /tmp/aud.wav 2>/dev/null
   python3 - "$src" <<'PY'
 import wave, struct, os, sys
@@ -60,4 +60,4 @@ done
 
 echo
 echo "########## 6. selkies 音频管线日志 ##########"
-grep -iE "pcmflux|audio|non-silent|Opus" ~/galworld/data/logs/$G.log | tail -12
+grep -iE "pcmflux|audio|non-silent|Opus" ~/moeshelf/data/logs/$G.log | tail -12

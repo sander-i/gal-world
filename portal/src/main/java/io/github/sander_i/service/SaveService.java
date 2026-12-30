@@ -6,6 +6,7 @@
 package io.github.sander_i.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.sander_i.auth.CurrentUser;
 import io.github.sander_i.config.PathConfig;
 import io.github.sander_i.domain.Game;
 import io.github.sander_i.i18n.I18n;
@@ -29,6 +30,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
@@ -53,7 +56,7 @@ public class SaveService {
 
     /** 手动备份 */
     public static final String KIND_MANUAL = "MANUAL";
-    /** 导入游戏时自动留存的原始存档 */
+    /** 游戏导入时或账号首次启动时留存的原始存档 */
     public static final String KIND_ORIGINAL = "ORIGINAL";
     /** 切换 / 恢复前自动快照 */
     public static final String KIND_PRE_RESTORE = "PRE_RESTORE";
@@ -86,23 +89,80 @@ public class SaveService {
         public String createdAt = "";
     }
 
-    /** 游戏里实际存在的存档目录 */
-    /**
-     * 游戏里实际存在的存档条目。
-     *
-     * 存档有两种形态：**目录**（如 savedata/、SteamEmu/Saves/）和**单个文件**
-     * （如某个 .ksd / .sav）。两者都要支持，不能只认目录。
-     */
-    public List<Path> saveDirs(String gameId) {
-        Path work = paths.gameDir(gameId);
-        List<Path> items = new ArrayList<>();
-        for (String name : resolveSaveDirNames(gameId)) {
-            Path p = work.resolve(name);
-            if (Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
-                items.add(p);
-            }
+    // 同一游戏的检查、目录替换、会话启停必须在同一把锁内完成。
+    private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
+    public static Object gameLock(String gameId) {
+        return LOCKS.computeIfAbsent(gameId, ignored -> new Object());
+    }
+
+    private SaveWorkspace workspace(String gameId) {
+        return new SaveWorkspace(paths, gameId);
+    }
+
+    public String owner(String gameId) {
+        try {
+            return workspace(gameId).owner();
+        } catch (IOException e) {
+            throw new IllegalStateException(I18n.t("无法确认游戏存档归属"), e);
         }
-        return items;
+    }
+
+    public boolean owns(String gameId, String user) {
+        try {
+            return Objects.equals(owner(gameId), user);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return false;
+        }
+    }
+
+    /** 调用方在游戏锁内确认了会话已停止。绝不以工作目录中的未知进度初始化新账号。 */
+    void activate(String gameId, String user) throws IOException {
+        var work = workspace(gameId);
+        var names = resolveSaveDirNames(gameId);
+        if (user != null && Files.notExists(work.progress(user))) {
+            Path backups = backupRoot(gameId, user);
+            SaveArchive existing = originalAt(backups);
+            Path initial = existing == null ? initialize(gameId, names, backups) : backups.resolve(existing.name());
+            SaveFiles.copy(initial, work.progress(user));
+        }
+        work.activate(user, names);
+    }
+
+    private Path initialize(String gameId, List<String> names, Path backups) throws IOException {
+        Path legacy = backupRoot(gameId, null);
+        SaveArchive imported = originalAt(legacy);
+        Path target = backups.resolve(TS.format(Instant.now()) + "_initial.tar.gz");
+        if (imported == null) {
+            SaveFiles.capture(paths.gameDir(gameId), List.of(), target);
+        } else {
+            SaveFiles.initialize(legacy.resolve(imported.name()), names, target);
+        }
+        ArchiveMeta meta = new ArchiveMeta();
+        meta.kind = KIND_ORIGINAL;
+        meta.label = I18n.t("原始存档");
+        meta.createdAt = Instant.now().toString();
+        writeMeta(target, meta);
+        return target;
+    }
+
+    /** 仅返回本账号进度里的条目名称，不读取其他账号正在使用的工作目录。 */
+    public List<Path> saveDirs(String gameId) throws IOException {
+        synchronized (gameLock(gameId)) {
+            String user = CurrentUser.accountId();
+            Path root = paths.gameDir(gameId);
+            var names = resolveSaveDirNames(gameId);
+            if (!Objects.equals(owner(gameId), user)) {
+                Path progress = workspace(gameId).progress(user);
+                if (!Files.isRegularFile(progress)) return List.of();
+                return SaveFiles.contents(progress, names).stream().map(root::resolve).toList();
+            }
+            List<Path> items = new ArrayList<>();
+            for (String name : names) {
+                Path path = SaveFiles.checked(root, name);
+                if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) items.add(path);
+            }
+            return items;
+        }
     }
 
     /** 游戏目录本身，供控制器计算存档目录的相对展示名 */
@@ -140,12 +200,13 @@ public class SaveService {
             return "";
         }
         String s = raw.trim().replace('\\', '/');
-        if (s.isEmpty() || s.startsWith("/")) {
+        if (s.isEmpty() || s.startsWith("/") || s.contains(":") || s.contains(",")) {
             return "";
         }
         List<String> parts = new ArrayList<>();
         for (String p : s.split("/")) {
-            if (p.isEmpty() || ".".equals(p) || "..".equals(p)) {
+            if (p.isEmpty() || ".".equals(p) || "..".equals(p) || p.startsWith(".moeshelf-")
+                    || p.endsWith(".moeshelf-old") || "game.env".equalsIgnoreCase(p)) {
                 return "";
             }
             parts.add(p);
@@ -170,13 +231,14 @@ public class SaveService {
     /** 浏览游戏目录下的内容，供「手动选择存档目录」用。relPath 为空时列游戏根目录 */
     public Map<String, Object> listFiles(String gameId, String relPath) throws IOException {
         Path root = paths.gameDir(gameId).toAbsolutePath().normalize();
-        Path target = root.resolve(relPath == null ? "" : relPath).normalize();
+        Path target = relPath == null || relPath.isEmpty() ? root : SaveFiles.checked(root, relPath.replace('\\', '/'));
         if (!target.startsWith(root) || !Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(I18n.t("目录不存在: {0}", relPath));
         }
         List<Map<String, Object>> entries = new ArrayList<>();
         try (Stream<Path> s = Files.list(target)) {
             for (Path p : s.sorted().toList()) {
+                if (Files.isSymbolicLink(p) || p.getFileName().toString().startsWith(".moeshelf-")) continue;
                 entries.add(Map.of(
                         "name", p.getFileName().toString(),
                         "dir", Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS),
@@ -189,17 +251,24 @@ public class SaveService {
 
     private List<String> resolveSaveDirNames(String gameId) {
         String configured = repo == null ? null
-                : repo.findById(gameId).map(Game::getSaveDirs).orElse(null);        if (configured == null || configured.isBlank()) {
+                : repo.findById(gameId).map(Game::getSaveDirs).orElse(null);
+        if (configured == null || configured.isBlank()) {
             return SAVE_DIR_NAMES;
         }
         List<String> names = Arrays.stream(configured.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .toList();
-        return names.isEmpty() ? SAVE_DIR_NAMES : names;
+                .map(SaveService::normalizeRelDir)
+                .filter(s -> !s.isEmpty()).distinct().toList();
+        // 同时选择了目录和它下面的文件时，只搬一次父目录。
+        return names.isEmpty() ? SAVE_DIR_NAMES : names.stream().filter(name -> names.stream()
+                .noneMatch(other -> !other.equals(name) && Path.of(name).startsWith(other))).toList();
     }
 
     public Path backupRoot(String gameId) {
+        return backupRoot(gameId, CurrentUser.accountId());
+    }
+
+    private Path backupRoot(String gameId, String user) {
+        if (user != null) return workspace(gameId).profile(user).resolve("backups");
         return paths.dataDir().resolve("backups").resolve("saves").resolve(gameId);
     }
 
@@ -209,10 +278,17 @@ public class SaveService {
     }
 
     /** 创建备份并写入标签 / 描述 / 类型。 */
-    public synchronized Path backup(String gameId, String label, String description, String kind)
+    public Path backup(String gameId, String label, String description, String kind)
+            throws IOException {
+        synchronized (gameLock(gameId)) {
+            return backupLocked(gameId, label, description, kind, false);
+        }
+    }
+
+    private Path backupLocked(String gameId, String label, String description, String kind, boolean allowEmpty)
             throws IOException {
         List<Path> dirs = saveDirs(gameId);
-        if (dirs.isEmpty()) {
+        if (dirs.isEmpty() && !allowEmpty) {
             throw new IllegalStateException(
                     I18n.t("游戏目录下没有找到存档目录（{0}）",
                             String.join("/", SAVE_DIR_NAMES)));
@@ -234,24 +310,12 @@ public class SaveService {
             n++;
         }
 
-        // tar -czf <archive> -C <gameDir> <dir1> <dir2> ...
-        Path gameDir = paths.gameDir(gameId).toAbsolutePath().normalize();
-        List<String> cmd = new ArrayList<>();
-        cmd.add("tar");
-        cmd.add("-czf");
-        cmd.add(archive.toString());
-        cmd.add("-C");
-        cmd.add(gameDir.toString());
-        for (Path d : dirs) {
-            // 必须用相对游戏目录的完整路径：嵌套存档目录（SteamEmu/Saves）只取末段
-            // 会变成 Saves，tar 找不到就整个备份失败
-            Path abs = d.toAbsolutePath().normalize();
-            if (!abs.startsWith(gameDir)) {
-                continue;
-            }
-            cmd.add(gameDir.relativize(abs).toString().replace('\\', '/'));
+        String user = CurrentUser.accountId();
+        if (Objects.equals(owner(gameId), user)) {
+            SaveFiles.capture(paths.gameDir(gameId), resolveSaveDirNames(gameId), archive);
+        } else {
+            SaveFiles.copy(workspace(gameId).progress(user), archive);
         }
-        runTar(cmd, I18n.t("备份失败"));
 
         ArchiveMeta meta = new ArchiveMeta();
         meta.label = displayLabel(label);
@@ -290,12 +354,16 @@ public class SaveService {
     }
 
     public List<SaveArchive> list(String gameId) throws IOException {
-        Path root = backupRoot(gameId);
+        return listAt(backupRoot(gameId));
+    }
+
+    private List<SaveArchive> listAt(Path root) throws IOException {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
         try (Stream<Path> s = Files.list(root)) {
-            return s.filter(p -> p.getFileName().toString().endsWith(".tar.gz"))
+            return s.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    .filter(p -> p.getFileName().toString().endsWith(".tar.gz"))
                     .map(this::describe)
                     .sorted(Comparator.comparing(SaveArchive::createdAt).reversed())
                     .toList();
@@ -307,80 +375,37 @@ public class SaveService {
         return list(gameId).stream().anyMatch(a -> KIND_ORIGINAL.equals(a.kind()));
     }
 
-    /**
-     * 恢复 / 切换到指定存档。调用方必须先确认会话已停止。
-     *
-     * 顺序（任何一步失败都不会留下半截存档）:
-     *  1. 可选：先对当前存档做 pre-restore 快照（{@code snapshotCurrent=false} 时跳过，
-     *     避免每次切换都堆一份整包自动快照）
-     *  2. 解压到**游戏目录内**的临时目录（同分区，重命名才是原子的；
-     *     用系统临时目录会在跨分区 move 目录时失败）
-     *  3. 校验归档成员无越界路径
-     *  4. 按**存档目录的相对路径**逐个就位（嵌套目录如 SteamEmu/Saves 只替换该子目录，
-     *     不能整体替换顶层 SteamEmu，否则会连 UserStats / Inventory 一起覆盖）
-     *  5. 每个目标：现有目录改名为 *.galworld-old → 新目录改名就位 →
-     *     成功后删掉 .old；失败则把 .old 改回来
-     */
+    /** 必须由会话锁内的调用方先确认游戏已停止。 */
     public SaveArchive restore(String gameId, String archiveName) throws IOException {
         return restore(gameId, archiveName, true);
     }
 
-    /**
-     * @param snapshotCurrent 切换前是否给当前状态拍 pre-restore 快照。
-     *                        常规切换传 false：每切一次就多一份整包备份，没必要。
-     */
-    public SaveArchive restore(String gameId, String archiveName, boolean snapshotCurrent)
-            throws IOException {
-        Path root = backupRoot(gameId);
-        Path archive = resolveArchive(root, archiveName);
-        if (!Files.isRegularFile(archive)) {
-            throw new IllegalArgumentException(I18n.t("备份不存在: {0}", archiveName));
-        }
-
-        // 1) 保护性快照：把「切换前的当前进度」存下来，否则切走再切回来，
-        //    这期间在游戏里存的进度就永久丢了（切换本质是整目录覆盖）。
-        //    只保留最新一份，不会像以前那样每切一次就多堆积一份整包备份。
-        if (snapshotCurrent) {
-            try {
-                backup(gameId, I18n.t("切换前进度"),
-                        I18n.t("切换存档时自动保存的当前进度"), KIND_PRE_RESTORE);
-                // 清理时必须避开「本次要恢复的那份」—— 它本身也可能是一份 pre-restore，
-                // 不排除的话刚拍完快照就把恢复目标删了，切换直接失败。
+    public SaveArchive restore(String gameId, String archiveName, boolean snapshotCurrent) throws IOException {
+        synchronized (gameLock(gameId)) {
+            Path archive = resolveArchive(backupRoot(gameId), archiveName);
+            if (!Files.isRegularFile(archive, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalArgumentException(I18n.t("备份不存在: {0}", archiveName));
+            }
+            var work = workspace(gameId);
+            var names = resolveSaveDirNames(gameId);
+            work.recover(names);
+            String user = CurrentUser.accountId();
+            boolean live = Objects.equals(work.owner(), user);
+            // 账号存档不接受跳过保护性快照。无登录模式兼容旧调用。
+            if (snapshotCurrent || user != null) {
+                backupLocked(gameId, I18n.t("切换前进度"),
+                        I18n.t("切换存档时自动保存的当前进度"), KIND_PRE_RESTORE, true);
                 prunePreRestore(gameId, archiveName);
-            } catch (IllegalStateException e) {
-                log.warn("恢复前快照跳过: {}", e.getMessage());
             }
-        }
-
-        Path gameDir = paths.gameDir(gameId).toAbsolutePath().normalize();
-        cleanupStale(gameDir);
-        Path tmp = Files.createTempDirectory(gameDir, ".galworld-restore-");
-        try {
-            // 2) 解压并校验
-            runTar(List.of("tar", "-xzf", archive.toString(), "-C", tmp.toString()), I18n.t("解压失败"));
-            validateExtracted(tmp);
-
-            // 3) 原子替换：只搬归档里实际存在的存档目录，按相对路径定位
-            List<Path> targets = extractedSaveDirs(tmp, gameId);
-            if (targets.isEmpty()) {
-                // 老备份（平铺目录）与目录名变更后的兜底：整层顶层项就位
-                try (Stream<Path> s = Files.list(tmp)) {
-                    for (Path src : s.toList()) {
-                        swapIn(src, gameDir.resolve(src.getFileName().toString()));
-                    }
-                }
+            if (live) {
+                SaveFiles.install(paths.gameDir(gameId), names, archive);
             } else {
-                for (Path src : targets) {
-                    Path rel = tmp.relativize(src);
-                    swapIn(src, gameDir.resolve(rel));
-                }
+                // 未挂载的存档只替换该账号的进度文件，工作目录保持不变。
+                SaveFiles.contents(archive, names);
+                SaveFiles.copy(archive, work.progress(user));
             }
-            log.info("存档已切换 {} <- {}", gameId, archive.getFileName());
-            // 记录「当前正在游玩的是哪份存档」，页面据此高亮
-            writeCurrent(gameId, archive.getFileName().toString());
+            writeCurrent(gameId, archiveName);
             return describe(archive);
-        } finally {
-            deleteRecursively(tmp);
         }
     }
 
@@ -390,8 +415,8 @@ public class SaveService {
         try {
             String v = Files.readString(marker, java.nio.charset.StandardCharsets.UTF_8).trim();
             // 备份被删掉后标记失效，避免页面指向不存在的条目
-            return Files.isRegularFile(backupRoot(gameId).resolve(v)) ? v : "";
-        } catch (IOException e) {
+            return !v.isEmpty() && Files.isRegularFile(resolveArchive(backupRoot(gameId), v), LinkOption.NOFOLLOW_LINKS) ? v : "";
+        } catch (IOException | IllegalArgumentException e) {
             return "";
         }
     }
@@ -410,49 +435,9 @@ public class SaveService {
 
     /** 当前存档标记文件放在备份目录旁边，跟着备份一起删干净 */
     private Path currentMarker(String gameId) {
+        String user = CurrentUser.accountId();
+        if (user != null) return workspace(gameId).profile(user).resolve("current");
         return paths.dataDir().resolve("backups").resolve("saves").resolve(gameId + ".current");
-    }
-
-    /**
-     * 在解压结果里找出与「生效存档目录」对应的路径。
-     *
-     * 归档可能是嵌套结构（SteamEmu/Saves）也可能是平铺的旧结构（savedata），
-     * 两者都按相对游戏目录的路径匹配；找不到就返回空，由调用方走兜底逻辑。
-     */
-    private List<Path> extractedSaveDirs(Path tmp, String gameId) throws IOException {
-        List<Path> out = new ArrayList<>();
-        for (String name : resolveSaveDirNames(gameId)) {
-            Path p = tmp.resolve(name).normalize();
-            // 目录或单个文件都算：存档两种形态并存
-            if (p.startsWith(tmp) && Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
-                out.add(p);
-            }
-        }
-        return out;
-    }
-
-    /** 把 src 目录换到 dst。同分区下 rename 是原子的，失败可回滚。 */
-    private void swapIn(Path src, Path dst) throws IOException {
-        // 嵌套存档目录（SteamEmu/Saves）的父级可能已被清理，先补出来
-        Path parent = dst.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Path old = dst.resolveSibling(dst.getFileName() + ".galworld-old");
-        deleteRecursively(old);
-        boolean hadOld = Files.exists(dst);
-        if (hadOld) {
-            Files.move(dst, old);
-        }
-        try {
-            Files.move(src, dst);
-        } catch (IOException e) {
-            if (hadOld && !Files.exists(dst)) {
-                Files.move(old, dst);
-            }
-            throw e;
-        }
-        deleteRecursively(old);
     }
 
     /**
@@ -525,7 +510,11 @@ public class SaveService {
 
     /** 原始存档（导入时留底）；没有则返回 null */
     public SaveArchive originalArchive(String gameId) throws IOException {
-        return list(gameId).stream()
+        return originalAt(backupRoot(gameId));
+    }
+
+    private SaveArchive originalAt(Path root) throws IOException {
+        return listAt(root).stream()
                 .filter(a -> KIND_ORIGINAL.equals(a.kind()))
                 .findFirst().orElse(null);
     }
@@ -540,38 +529,11 @@ public class SaveService {
     private Path resolveArchive(Path root, String name) {
         // 只允许备份目录下的普通文件名，挡住路径穿越
         String base = Path.of(name).getFileName().toString();
-        if (!base.equals(name) || base.contains("..")) {
+        if (!base.equals(name) || !base.endsWith(".tar.gz") || base.contains("..") || base.contains("\\")
+                || base.contains(":") || Files.isSymbolicLink(root.resolve(base))) {
             throw new IllegalArgumentException(I18n.t("非法的备份名: {0}", name));
         }
         return root.resolve(base);
-    }
-
-    /** 清理上次异常中断留下的临时目录与 .old 残留 */
-    private void cleanupStale(Path gameDir) {
-        if (!Files.isDirectory(gameDir)) {
-            return;
-        }
-        try (Stream<Path> s = Files.list(gameDir)) {
-            for (Path p : s.toList()) {
-                String n = p.getFileName().toString();
-                if (n.startsWith(".galworld-restore-") || n.endsWith(".galworld-old")) {
-                    log.warn("清理残留: {}", p);
-                    deleteRecursively(p);
-                }
-            }
-        } catch (IOException e) {
-            log.warn("清理残留失败: {}", e.getMessage());
-        }
-    }
-
-    private void validateExtracted(Path tmp) throws IOException {
-        try (Stream<Path> s = Files.walk(tmp)) {
-            for (Path p : s.toList()) {
-                if (!p.normalize().startsWith(tmp.normalize())) {
-                    throw new IOException(I18n.t("归档包含越界路径: {0}", p));
-                }
-            }
-        }
     }
 
     private SaveArchive describe(Path archive) {
@@ -677,34 +639,5 @@ public class SaveService {
         }
         String cleaned = label.strip();
         return cleaned.length() > 40 ? cleaned.substring(0, 40) : cleaned;
-    }
-
-    private void runTar(List<String> cmd, String errMsg) throws IOException {
-        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
-        Process p = pb.start();
-        String out = new String(p.getInputStream().readAllBytes());
-        try {
-            if (!p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                throw new IOException(errMsg + ": " + I18n.t("超时"));
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException(errMsg + ": " + I18n.t("被中断"), e);
-        }
-        if (p.exitValue() != 0) {
-            throw new IOException(errMsg + ": " + out.strip().toLowerCase(Locale.ROOT));
-        }
-    }
-
-    private void deleteRecursively(Path p) throws IOException {
-        if (p == null || !Files.exists(p)) {
-            return;
-        }
-        try (Stream<Path> s = Files.walk(p)) {
-            for (Path x : s.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(x);
-            }
-        }
     }
 }

@@ -22,6 +22,8 @@ class UpdateControllerContextTest {
     void springCanCreateControllerWithMultipleConstructors() {
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
             ctx.registerBean(UpdateService.class, () -> mock(UpdateService.class));
+            ctx.registerBean(io.github.sander_i.deploy.DeploySecurity.class,
+                    () -> mock(io.github.sander_i.deploy.DeploySecurity.class));
             ctx.register(UpdateController.class);
             ctx.refresh();
             assertNotNull(ctx.getBean(UpdateController.class));

@@ -21,7 +21,8 @@ import jakarta.persistence.Table;
 public class Setting {
 
     @Id
-    @Column(name = "setting_key", length = 64)
+    // 账号 ID（20）+ ":media:"（7）+ 旧版 game.env 中的游戏 ID（最长 64）。
+    @Column(name = "setting_key", length = 96)
     private String key;
 
     @Column(name = "setting_value", length = 2000)

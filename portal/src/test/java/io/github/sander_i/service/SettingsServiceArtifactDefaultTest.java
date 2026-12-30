@@ -22,14 +22,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 元件仓库地址的默认值来自配置（GALWORLD_ARTIFACT_NEXUS），不是写死的 127.0.0.1。
+ * 元件仓库地址的默认值来自配置（MOESHELF_ARTIFACT_NEXUS），不是写死的 127.0.0.1。
  *
  * 2026-11-09 真机事故：页面上显示默认值，用户「原样保存」把它写进库，
  * 于是设置覆盖了环境变量，一键安装在全新机器上去连 127.0.0.1:8081 失败。
  */
 class SettingsServiceArtifactDefaultTest {
 
-    private static final String NEXUS = "http://127.0.0.1:8081/repository/galworld-artifacts";
+    private static final String NEXUS = "http://127.0.0.1:8081/repository/moeshelf-artifacts";
 
     private SettingsService service(SettingRepository repo) {
         SettingsService s = new SettingsService(repo, e -> { }, i18n());

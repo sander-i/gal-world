@@ -133,7 +133,7 @@ public class FaviconService {
     private String getText(URI uri) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(4))
-                .header("User-Agent", "GalWorld-Portal/1.0 favicon")
+                .header("User-Agent", "MoeShelf-Portal/1.0 favicon")
                 .GET().build();
         HttpResponse<byte[]> res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
         if (res.statusCode() / 100 != 2) return "";
@@ -146,7 +146,7 @@ public class FaviconService {
         try {
             HttpRequest req = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(4))
-                    .header("User-Agent", "GalWorld-Portal/1.0 favicon")
+                    .header("User-Agent", "MoeShelf-Portal/1.0 favicon")
                     .GET().build();
             HttpResponse<byte[]> res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
             if (res.statusCode() / 100 != 2) return Optional.empty();

@@ -1,4 +1,4 @@
-# Gal World 元件清单
+# MoeShelf 元件清单
 #
 # 每个条目描述一个需要在部署时安装的第三方组件。
 # sync-artifacts.sh 读取本文件，抓取 → 校验 → 上传到 Nexus → 生成 manifest.json。

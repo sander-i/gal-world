@@ -44,10 +44,10 @@ class WindowsUpdaterScriptTest {
         for (String token : new String[]{
                 "precheck", "downloading", "verifying", "backing_up", "stopping",
                 "replacing", "starting", "success", "rolled_back", "failed",
-                "update-status.json", "gal-world.mv.db", "pre-update-",
+                "update-status.json", "moeshelf.mv.db", "pre-update-",
                 "Get-FileHash", "System.IO.Compression.ZipFile", "Start-ScheduledTask",
-                "Local\\GalWorldUpdater", "artifact.name", "UTF8Encoding($false)",
-                "GALWORLD_PORTAL_PORT", "停服失败"}) {
+                "Local\\MoeShelfUpdater", "artifact.name", "UTF8Encoding($false)",
+                "MOESHELF_PORTAL_PORT", "停服失败"}) {
             assertTrue(s.contains(token), "脚本缺少 " + token);
         }
     }

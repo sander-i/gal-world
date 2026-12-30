@@ -7,10 +7,10 @@ set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
 G=sample-game
-D="$HOME/galworld/games/$G"
+D="$HOME/moeshelf/games/$G"
 export WINEPREFIX="$D/wineprefix"
 export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
-export ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-$G.conf"
+export ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-$G.conf"
 
 # 1) 先确认 Linux 侧 ALSA 能写
 echo "--- Linux aplay → hw:0,0,0"

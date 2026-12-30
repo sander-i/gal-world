@@ -67,13 +67,13 @@ def main():
     fails += not check('无令牌安装被拒绝', st == 403, st)
 
     # 请求头语言：异常消息应跟随请求语言
-    st, body = req('/api/admin/settings', headers={'X-GalWorld-Locale': 'en'})
+    st, body = req('/api/admin/settings', headers={'X-MoeShelf-Locale': 'en'})
     fails += not check('英文请求头得到英文错误', 'deploy token' in str(body).lower(), body)
 
-    st, body = req('/api/admin/settings', headers={'X-GalWorld-Locale': 'zh-CN'})
+    st, body = req('/api/admin/settings', headers={'X-MoeShelf-Locale': 'zh-CN'})
     fails += not check('中文请求头得到中文错误', '部署令牌' in str(body), body)
 
-    st, body = req('/api/admin/settings', headers={'X-GalWorld-Locale': 'ja'})
+    st, body = req('/api/admin/settings', headers={'X-MoeShelf-Locale': 'ja'})
     fails += not check('日文请求头得到日文错误', 'デプロイトークン' in str(body), body)
 
     print('\n%s' % ('全部通过' if fails == 0 else '%d 项失败' % fails))

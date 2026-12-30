@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# 清理所有 Gal World 手工测试进程（避免 pkill -f 自匹配，用脚本隔离命令行）
+# 清理所有 MoeShelf 手工测试进程（避免 pkill -f 自匹配，用脚本隔离命令行）
 set +euo pipefail
 
 echo "=== 停 selkies"
@@ -24,7 +24,7 @@ echo "=== 停 wine"
 for p in $(ps -eo pid,args | awk '/sample-game\.exe/ && !/awk/ {print $1}'); do
   kill "$p" 2>/dev/null
 done
-WINEPREFIX="$HOME/galworld/games/sample-game/wineprefix" wineserver -k 2>/dev/null
+WINEPREFIX="$HOME/moeshelf/games/sample-game/wineprefix" wineserver -k 2>/dev/null
 
 sleep 2
 echo "=== 剩余"

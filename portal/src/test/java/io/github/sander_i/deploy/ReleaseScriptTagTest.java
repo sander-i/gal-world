@@ -24,15 +24,15 @@ class ReleaseScriptTagTest {
     @Test
     void tagCanBeOverriddenForBranchBuilds() throws Exception {
         String s = script();
-        assertTrue(s.contains("GALWORLD_RELEASE_TAG"),
+        assertTrue(s.contains("MOESHELF_RELEASE_TAG"),
                 "分支验证需要自定义 tag，避免与正式版本 tag 冲突");
-        assertTrue(s.contains("TAG=\"${GALWORLD_RELEASE_TAG:-v$VERSION}\""),
+        assertTrue(s.contains("TAG=\"${MOESHELF_RELEASE_TAG:-v$VERSION}\""),
                 "默认仍应是 v<版本>");
     }
 
     @Test
     void tagRejectsPathTraversalCharacters() throws Exception {
-        assertTrue(script().contains("GALWORLD_RELEASE_TAG 只能包含"));
+        assertTrue(script().contains("MOESHELF_RELEASE_TAG 只能包含"));
     }
 
     @Test

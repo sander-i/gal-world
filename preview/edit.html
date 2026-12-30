@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gal World · 游戏编辑页（静态预览）</title>
+<title>MoeShelf · 游戏编辑页（静态预览）</title>
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="preview.css">
 </head>
 <body>
 <nav class="pv-nav">
-  <span class="pv-brand">GAL WORLD 原型</span>
+  <span class="pv-brand">MoeShelf 原型</span>
   <a href="index.html" data-page="index.html">首页</a>
   <a href="game.html" data-page="game.html">游戏页</a>
   <a href="edit.html" data-page="edit.html">游戏编辑页</a>
@@ -468,10 +468,10 @@ function renderStaged() {
 
 function updatePathBox() {
   const box = document.getElementById('pathBox')
-  const dir = '~/galworld/games/sample-game.meta/media'
+  const dir = '~/moeshelf/games/sample-game.meta/media'
   const names = (kind) => visible(states[kind]).map((x) => x.filename)
   const lines = [
-    ['游戏实体', ['~/galworld/games/sample-game/game.exe']],
+    ['游戏实体', ['~/moeshelf/games/sample-game/game.exe']],
     ['媒体目录', [dir]],
     ['封面', names('cover').length ? names('cover').map((n) => dir + '/' + n) : ['（无）']],
     ['图标', [dir + '/icon.png']],

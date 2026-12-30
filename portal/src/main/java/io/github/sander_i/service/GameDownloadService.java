@@ -5,6 +5,7 @@
 
 package io.github.sander_i.service;
 
+import io.github.sander_i.auth.CurrentUser;
 import io.github.sander_i.config.PathConfig;
 import io.github.sander_i.i18n.I18n;
 import jakarta.annotation.PostConstruct;
@@ -153,9 +154,17 @@ public class GameDownloadService {
      */
     private final Map<String, String> latest = new ConcurrentHashMap<>();
 
+    private final SaveService saves;
+    // 旧包可能包含工作目录里的存档，不能在开启登录后继续提供。
+    private static final String WITHOUT_SAVES = "dl-clean-";
+
+    private boolean excludeSaves(String gameId) {
+        return CurrentUser.get() != null || Files.exists(paths.dataDir().resolve("saves").resolve(gameId));
+    }
+
     @Autowired
-    public GameDownloadService(PathConfig paths) {
-        this(paths, Executors.newSingleThreadExecutor(r -> {
+    public GameDownloadService(PathConfig paths, SaveService saves) {
+        this(paths, saves, Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "game-download");
             t.setDaemon(true);
             return t;
@@ -164,6 +173,11 @@ public class GameDownloadService {
 
     /** 测试注入同步/单线程执行器 */
     GameDownloadService(PathConfig paths, ExecutorService queue) {
+        this(paths, new SaveService(paths, null), queue);
+    }
+
+    GameDownloadService(PathConfig paths, SaveService saves, ExecutorService queue) {
+        this.saves = saves;
         this.paths = paths;
         this.queue = queue;
     }
@@ -266,7 +280,8 @@ public class GameDownloadService {
                 jobs.remove(runningId);
                 latest.remove(gameId, runningId);
             }
-            String jobId = "dl-" + Instant.now().toString()
+            String prefix = excludeSaves(gameId) ? WITHOUT_SAVES : "dl-";
+            String jobId = prefix + Instant.now().toString()
                     .replaceAll("[^0-9]", "").substring(0, 14) + "-"
                     + UUID.randomUUID().toString().substring(0, 4);
             Job job = new Job(jobId, gameId, estimateRate());
@@ -288,6 +303,7 @@ public class GameDownloadService {
             latest.remove(gameId, jobId);
             return null;
         }
+        if (excludeSaves(gameId) && !jobId.startsWith(WITHOUT_SAVES)) return null;
         return job.view();
     }
 
@@ -306,7 +322,7 @@ public class GameDownloadService {
         }
         long totalBytes = 0;
         int totalFiles = 0;
-        for (Path p : collectEntries(dir)) {
+        for (Path p : collectEntries(gameId, excludeSaves(gameId))) {
             if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
                 continue;
             }
@@ -345,7 +361,8 @@ public class GameDownloadService {
 
     private Job require(String gameId, String jobId) {
         Job job = jobs.get(jobId);
-        if (job == null || !job.gameId.equals(gameId)) {
+        if (job == null || !job.gameId.equals(gameId)
+                || (excludeSaves(gameId) && !jobId.startsWith(WITHOUT_SAVES))) {
             throw new NotFound(I18n.t("没有这个打包任务: {0}", jobId));
         }
         return job;
@@ -362,7 +379,7 @@ public class GameDownloadService {
         try {
             Files.createDirectories(dir);
             removeOtherPackages(job.gameId, target);
-            List<Path> entries = collectEntries(paths.gameDir(job.gameId));
+            List<Path> entries = collectEntries(job.gameId, job.jobId.startsWith(WITHOUT_SAVES));
             job.totalFiles = (int) entries.stream()
                     .filter(p -> !Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)).count();
             job.totalBytes = entries.stream()
@@ -434,11 +451,14 @@ public class GameDownloadService {
      * 只收集需要打包的路径：跳过门户生成物与符号链接。
      * 目录本身也收进来，保证空目录能在 zip 里保留。
      */
-    private List<Path> collectEntries(Path root) throws IOException {
+    private List<Path> collectEntries(String gameId, boolean exclude) throws IOException {
+        Path root = paths.gameDir(gameId);
         Path absRoot = root.toAbsolutePath().normalize();
+        List<Path> privatePaths = exclude ? saves.saveDirNames(gameId).stream().map(root::resolve).toList() : List.of();
         try (var walk = Files.walk(root)) {
             return walk.filter(p -> !p.equals(root))
                     .filter(p -> included(absRoot, p))
+                    .filter(p -> privatePaths.stream().noneMatch(p::startsWith))
                     .sorted(Comparator.comparing(Path::toString))
                     .toList();
         }
@@ -461,11 +481,11 @@ public class GameDownloadService {
             return false;
         }
         // 恢复残留与临时目录必须整棵跳过，否则子文件会漏进压缩包
-        if (first.startsWith(".galworld-") || first.endsWith(".galworld-old")) {
+        if (first.startsWith(".moeshelf-") || first.endsWith(".moeshelf-old")) {
             return false;
         }
         String name = p.getFileName().toString();
-        return !name.startsWith(".galworld-") && !name.endsWith(".galworld-old");
+        return !name.startsWith(".moeshelf-") && !name.endsWith(".moeshelf-old");
     }
 
     private void removeOtherPackages(String gameId, Path keep) {

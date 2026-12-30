@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - PulseAudio 守护（systemd 用）
+# MoeShelf - PulseAudio 守护（systemd 用）
 # 若已有 pulse 在跑则直接常驻等待（不重复启动），否则以纯净配置启动。
 #
 # 必须自身带 audio 组：pulse 要打开 /dev/snd 才能加载 module-alsa-source。

@@ -6,6 +6,7 @@
 package io.github.sander_i.deploy;
 
 import io.github.sander_i.platform.OsKind;
+import io.github.sander_i.platform.RuntimeMode;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -97,7 +98,7 @@ public class DeploySteps {
                         "配对失败：确认 Sunshine Web UI 账号已设置", "win.pair"),
 
                 new DeployStep("win.autostart", "注册开机自启",
-                        "GalWorldPortal 与 GalWorldMoonlightWeb 计划任务",
+                        "MoeShelfPortal 与 MoeShelfMoonlightWeb 计划任务",
                         OsKind.WINDOWS,
                         List.of("win.cert", "win.firewall", "win.sunshine", "win.moonlight"),
                         DeployStep.Kind.EXEC, DeployStep.RunAs.ADMIN, true, D_SHORT, null,
@@ -209,21 +210,21 @@ public class DeploySteps {
                         "pip 安装失败：检查 venv 与 wheel 完整性", "lin.selkies"),
 
                 new DeployStep("lin.pulse", "部署音频脚本",
-                        "写 pulse-daemon.sh / pulse-setup.sh 与 galworld-pulse 单元",
+                        "写 pulse-daemon.sh / pulse-setup.sh 与 moeshelf-pulse 单元",
                         OsKind.LINUX, List.of("lin.audio-group", "lin.snd-aloop"),
                         DeployStep.Kind.CONFIG, DeployStep.RunAs.USER, false, D_SHORT, null,
                         List.of("install-pulse-scripts"), false,
                         "写入失败：检查 ${root}/bin 权限", "lin.pulse"),
 
                 new DeployStep("lin.gameunit", "部署游戏单元模板",
-                        "galworld-game@.service 与 run-game.sh / stop-game.sh",
+                        "moeshelf-game@.service 与 run-game.sh / stop-game.sh",
                         OsKind.LINUX, List.of("lin.preflight"), DeployStep.Kind.CONFIG,
                         DeployStep.RunAs.USER, false, D_SHORT, null,
                         List.of("install-game-units"), false,
                         "写入失败：检查 ~/.config/systemd/user 权限", "lin.gameunit"),
 
                 new DeployStep("lin.portal-unit", "部署门户单元",
-                        "安装 galworld-portal.service（引导脚本已装过时探测为 READY）",
+                        "安装 moeshelf-portal.service（引导脚本已装过时探测为 READY）",
                         OsKind.LINUX, List.of("lin.preflight"), DeployStep.Kind.CONFIG,
                         DeployStep.RunAs.USER, false, D_SHORT, null,
                         List.of("install-portal-unit"), false,
@@ -232,7 +233,7 @@ public class DeploySteps {
                 // 这几个脚本以前只能靠开发机的 deploy/portal-deploy.sh scp 上去，
                 // 新装（clone + deploy.sh）的机器上根本没有，远程更新与备份会直接报错。
                 new DeployStep("lin.portal-scripts", "部署门户运维脚本",
-                        "安装 updater.sh / backup.sh / galworld / gen-stream-cert.sh 到 ${root}/bin；"
+                        "安装 updater.sh / backup.sh / moeshelf / gen-stream-cert.sh 到 ${root}/bin；"
                                 + "远程更新、备份恢复与串流证书都靠它们",
                         OsKind.LINUX, List.of("lin.preflight"), DeployStep.Kind.CONFIG,
                         DeployStep.RunAs.USER, false, D_SHORT, null,
@@ -269,7 +270,92 @@ public class DeploySteps {
                         OsKind.LINUX, List.of("lin.uninstall-admin"), DeployStep.Kind.EXEC,
                         DeployStep.RunAs.ADMIN, true, D_LONG, null,
                         List.of("uninstall-linux-packages"), false,
-                        "卸载失败：按日志里的包名手工 apt-get purge", "lin.uninstall-packages")
+                        "卸载失败：按日志里的包名手工 apt-get purge", "lin.uninstall-packages"),
+
+                // ================= Linux 容器 =================
+                // 容器内没有 sudo / systemd / modprobe：同一套运行时改用 apt 直装、
+                // 脚本直接落盘、PulseAudio 以普通进程拉起，游戏会话由 Portal 进程管理。
+                new DeployStep("ct.preflight", "系统前置检查",
+                        "检查容器发行版、权限、/dev/snd、snd-aloop 与 APT",
+                        OsKind.LINUX, List.of(), DeployStep.Kind.PREFLIGHT,
+                        DeployStep.RunAs.USER, false, D_SHORT, null,
+                        List.of("preflight-container"), false,
+                        "系统版本或磁盘空间不满足要求", "ct.preflight"),
+
+                new DeployStep("ct.packages", "安装基础包",
+                        "Xvfb、PulseAudio、x11-utils、xdotool、python3-venv、文泉驿字体，"
+                                + "以及 wine 需要的 i386 运行库",
+                        OsKind.LINUX, List.of("ct.preflight"), DeployStep.Kind.EXEC,
+                        DeployStep.RunAs.USER, true, D_MED, null,
+                        List.of("apt-packages"), false,
+                        "容器内 APT 源不可达或非 root 时检查镜像与容器权限", "ct.packages"),
+
+                new DeployStep("ct.wine", "安装 Wine",
+                        "从元件仓库取预编译包，解压到 <root>/.local/wine；游戏会话启动时前置进 PATH",
+                        OsKind.LINUX, List.of("ct.packages"), DeployStep.Kind.EXEC,
+                        DeployStep.RunAs.USER, false, D_MED, "linux.wine",
+                        List.of("install-wine"), false,
+                        "解压失败：检查包完整性（SHA256）与磁盘空间", "ct.wine"),
+
+                new DeployStep("ct.wine-wow64-deps", "安装 wow64 Wine 编译依赖",
+                        "build-essential、mingw-w64、X11/ALSA/GL 等开发库，仅供构建 wow64 Wine 使用",
+                        OsKind.LINUX, List.of("ct.packages"), DeployStep.Kind.EXEC,
+                        DeployStep.RunAs.USER, true, D_LONG, null,
+                        List.of("build-wine-wow64-deps"), false,
+                        "容器内 APT 源不可达时检查网络或换镜像", "ct.wine-wow64-deps"),
+
+                new DeployStep("ct.wine-wow64", "构建 wow64 Wine",
+                        "从源码用 --enable-archs=i386,x86_64 编译，装到 <root>/.local/wine11；"
+                                + "32 位游戏改跑 64 位进程，绕开旧式 WoW64 的 4 GiB 地址空间上限。"
+                                + "需要的游戏在 game.env 里写 WINE_HOME 指过来（首次约 30–60 分钟，已存在则跳过）",
+                        OsKind.LINUX, List.of("ct.wine-wow64-deps", "ct.scripts"),
+                        DeployStep.Kind.EXEC, DeployStep.RunAs.USER, false, D_BUILD, null,
+                        List.of("build-wine-wow64"), false,
+                        "编译失败：检查依赖是否装全、磁盘空间与源码下载；可重复执行", "ct.wine-wow64"),
+
+                new DeployStep("ct.python-venv", "创建 Python venv",
+                        "python3 -m venv ${root}/venv",
+                        OsKind.LINUX, List.of("ct.packages"), DeployStep.Kind.EXEC,
+                        DeployStep.RunAs.USER, false, D_SHORT, null,
+                        List.of("create-venv"), false,
+                        "venv 创建失败：检查 python3-venv 是否安装", "ct.python-venv"),
+
+                new DeployStep("ct.selkies", "安装 Selkies",
+                        "从元件仓库取 wheel，pip 安装进 venv",
+                        OsKind.LINUX, List.of("ct.python-venv"), DeployStep.Kind.EXEC,
+                        DeployStep.RunAs.USER, false, D_MED, "linux.selkies",
+                        List.of("install-selkies"), false,
+                        "pip 安装失败：检查 venv 与 wheel 完整性", "ct.selkies"),
+
+                new DeployStep("ct.scripts", "部署容器运行脚本",
+                        "安装 pulse / 游戏 / 门户运维脚本到 ${root}/bin，不注册 systemd 单元",
+                        OsKind.LINUX, List.of("ct.preflight"), DeployStep.Kind.CONFIG,
+                        DeployStep.RunAs.USER, false, D_SHORT, null,
+                        List.of("container-install-scripts"), false,
+                        "写入失败：检查 ${root}/bin 权限", "ct.scripts"),
+
+                new DeployStep("ct.pulse", "启动 PulseAudio 守护",
+                        "以容器内进程启动 pulse-daemon.sh（不使用 systemd），供游戏会话使用",
+                        OsKind.LINUX, List.of("ct.scripts", "ct.packages"),
+                        DeployStep.Kind.EXEC, DeployStep.RunAs.USER, false, D_SHORT, null,
+                        List.of("container-start-pulse"), false,
+                        "启动失败：查看 ${root}/data/logs/pulse.log 与 /dev/snd 挂载", "ct.pulse"),
+
+                new DeployStep("ct.selfcheck", "全栈自检",
+                        "检查容器内 Xvfb / PulseAudio / Wine / Selkies / snd-aloop 与 /dev/snd",
+                        OsKind.LINUX,
+                        List.of("ct.packages", "ct.wine", "ct.selkies", "ct.pulse", "ct.scripts"),
+                        DeployStep.Kind.CHECK, DeployStep.RunAs.USER, false, D_LONG, null,
+                        List.of("container-selfcheck"), false,
+                        "自检未通过：按 FAIL 条目检查容器依赖与宿主机挂载", "ct.selfcheck"),
+
+                new DeployStep("ct.uninstall", "卸载运行时组件",
+                        "停止会话与 PulseAudio，删除 Wine、Selkies venv、脚本与元件缓存；"
+                                + "保留门户、游戏、存档与容器基础包",
+                        OsKind.LINUX, List.of(), DeployStep.Kind.EXEC,
+                        DeployStep.RunAs.USER, true, D_MED, null,
+                        List.of("container-uninstall"), false,
+                        "卸载不完整：按日志里失败的条目手工清理", "ct.uninstall")
         );
     }
 
@@ -279,6 +365,17 @@ public class DeploySteps {
 
     public List<DeployStep> forOs(OsKind os) {
         return all.stream().filter(s -> s.os() == os).toList();
+    }
+
+    /** 按当前部署形态过滤：Linux 宿主机与容器各一套步骤表，Windows 不分形态。 */
+    public List<DeployStep> forRuntime(OsKind os, RuntimeMode mode) {
+        if (os != OsKind.LINUX) {
+            return forOs(os);
+        }
+        boolean container = mode == RuntimeMode.CONTAINER;
+        return all.stream()
+                .filter(s -> s.os() == os && s.id().startsWith("ct.") == container)
+                .toList();
     }
 
     public DeployStep find(String id) {

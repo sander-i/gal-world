@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World - Windows 侧卸载（保留游戏与存档）
+  MoeShelf - Windows 侧卸载（保留游戏与存档）
 
 .DESCRIPTION
   停门户与游戏会话、删计划任务与防火墙规则。
@@ -16,7 +16,7 @@
 
 [CmdletBinding()]
 param(
-  [string]$Root = (Join-Path $env:USERPROFILE 'galworld'),
+  [string]$Root = (Join-Path $env:USERPROFILE 'moeshelf'),
   [int]$Port = 8088,
   [switch]$Purge
 )
@@ -30,7 +30,19 @@ function Test-Admin {
 }
 
 Write-Host "`n== 停止计划任务"
-Unregister-ScheduledTask -TaskName 'GalWorldPortal' -Confirm:$false -ErrorAction SilentlyContinue
+foreach ($taskName in 'MoeShelfPortal', 'GalWorldPortal') {
+  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+}
+
+# 未显式指定 Root 时，旧版默认目录存在且新目录不存在则沿用旧目录，保证 -Purge 删对位置
+if (-not $PSBoundParameters.ContainsKey('Root')) {
+  if ($env:MOESHELF_ROOT) { $Root = $env:MOESHELF_ROOT }
+  elseif ($env:GALWORLD_ROOT) { $Root = $env:GALWORLD_ROOT }
+  elseif (-not (Test-Path -LiteralPath $Root) -and
+      (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'galworld'))) {
+    $Root = Join-Path $env:USERPROFILE 'galworld'
+  }
+}
 
 Write-Host "`n== 停止游戏会话"
 $sessions = Join-Path $Root 'data\sessions'
@@ -54,11 +66,13 @@ foreach ($l in $listeners) {
 
 Write-Host "`n== 删除防火墙规则"
 if (Test-Admin) {
-  Get-NetFirewallRule -DisplayName "Gal World Portal $Port" -ErrorAction SilentlyContinue |
-    Remove-NetFirewallRule
+  foreach ($ruleName in "MoeShelf Portal $Port", "Gal World Portal $Port") {
+    Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue |
+      Remove-NetFirewallRule
+  }
   Get-NetFirewallRule -DisplayName 'Sunshine' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Get-NetFirewallRule -DisplayName 'Sunshine UDP' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-  Write-Host '已删除 Gal World 与 Sunshine 的防火墙规则（Sunshine 本体未卸载）'
+  Write-Host '已删除 MoeShelf 与 Sunshine 的防火墙规则（Sunshine 本体未卸载）'
 } else {
   Write-Warning '非管理员：跳过防火墙规则清理，请用管理员身份重跑'
 }

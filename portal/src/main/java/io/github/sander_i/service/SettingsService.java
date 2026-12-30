@@ -5,6 +5,7 @@
 
 package io.github.sander_i.service;
 
+import io.github.sander_i.auth.CurrentUser;
 import io.github.sander_i.domain.Setting;
 import io.github.sander_i.i18n.I18n;
 import io.github.sander_i.i18n.I18nService;
@@ -55,9 +56,11 @@ public class SettingsService {
     public static final String KEY_VIDEO_MAX_MB = "videoMaxMb";
     /** 游戏页默认展示：cover=只显示封面 / cg=封面就绪后切 CG */
     public static final String KEY_DEFAULT_MEDIA_MODE = "defaultMediaMode";
+    /** 未登录时提供站点默认主题，登录后按账号保存。本机选择优先。 */
+    public static final String KEY_DEFAULT_THEME = "defaultTheme";
     /** 是否生成按显示尺寸缩放的派生图（图片预加载优化）：true / false */
     public static final String KEY_IMAGE_VARIANT = "imageVariantEnabled";
-    /** 元件仓库地址（Nexus raw 仓库根，例如 http://127.0.0.1:8081/repository/galworld-artifacts） */
+    /** 元件仓库地址（Nexus raw 仓库根，例如 http://127.0.0.1:8081/repository/moeshelf-artifacts） */
     public static final String KEY_ARTIFACT_NEXUS = "artifactNexusBase";
     /** 元件镜像前缀，逗号或换行分隔；下载失败时按顺序回退 */
     public static final String KEY_ARTIFACT_MIRRORS = "artifactMirrors";
@@ -69,18 +72,18 @@ public class SettingsService {
     public static final String KEY_LOCALIZATION_ENABLED = "localizationGroupEnabled";
     /** 画布校准方式：auto=进入游玩页自动校准，manual=只在游玩页点按钮 */
     public static final String KEY_CANVAS_CALIBRATE_MODE = "canvasCalibrateMode";
-    /** 项目代码仓库地址：显示在「设置 → 关于」，默认取 GALWORLD_REPO_URL */
+    /** 项目代码仓库地址：显示在「设置 → 关于」，默认取 MOESHELF_REPO_URL */
     public static final String KEY_REPO_URL = "repoUrl";
     /** 是否在公开的 /api/health 里下发仓库地址：true / false */
     public static final String KEY_REPO_URL_PUBLIC = "repoUrlPublic";
     /**
      * 远程更新源：发布接口根地址（GitHub / Gitee / Gitea / 自建 GitLab 的 API 前缀），
-     * 默认取 GALWORLD_UPDATE_API_BASE。连不上 GitHub 时指向可用的镜像即可。
+     * 默认取 MOESHELF_UPDATE_API_BASE。连不上 GitHub 时指向可用的镜像即可。
      */
     public static final String KEY_UPDATE_API_BASE = "updateApiBase";
-    /** 远程更新源：仓库路径 owner/repo，默认取 GALWORLD_UPDATE_REPO */
+    /** 远程更新源：仓库路径 owner/repo，默认取 MOESHELF_UPDATE_REPO */
     public static final String KEY_UPDATE_REPO = "updateRepo";
-    /** 远程更新源：仓库网页根地址，用于拼发布页链接，默认取 GALWORLD_UPDATE_WEB_BASE */
+    /** 远程更新源：仓库网页根地址，用于拼发布页链接，默认取 MOESHELF_UPDATE_WEB_BASE */
     public static final String KEY_UPDATE_WEB_BASE = "updateWebBase";
     /**
      * 站点默认语言（{@code en} / {@code zh-CN} / {@code zh-TW} / {@code ja} 或外部语言包 id）。
@@ -91,6 +94,15 @@ public class SettingsService {
 
     private static final java.util.Set<String> HERO_SIZES = java.util.Set.of("medium", "off");
 
+    /**
+     * 站点默认主题白名单，与 frontend/src/theme.js 的 BUILTIN_THEMES id 一一对应。
+     *
+     * 只放内置主题：自定义主题只存在浏览器 localStorage 里，服务端无从得知，
+     * 也无法保证它在别的浏览器里存在。
+     */
+    private static final java.util.Set<String> THEMES =
+            java.util.Set.of("obsidian", "midnight", "sakura", "paper");
+
     /** 元件地址校验：只接受 http(s) URL */
     private static final java.util.regex.Pattern URL_PATTERN =
             java.util.regex.Pattern.compile("https?://\\S+");
@@ -99,7 +111,9 @@ public class SettingsService {
     private static final java.util.regex.Pattern REPO_PATTERN =
             java.util.regex.Pattern.compile("[A-Za-z0-9._-]+/[A-Za-z0-9._-]+");
 
+    public static final String KEY_AUTH_ENABLED = "authModuleEnabled";
     private static final Map<String, String> DEFAULTS = Map.ofEntries(
+            Map.entry(KEY_AUTH_ENABLED, "false"),
             Map.entry(KEY_SWITCH_MODE, "page"),
             Map.entry(KEY_IDLE_STOP_MINUTES, "0"),
             Map.entry(KEY_CG_SOUND, "false"),
@@ -117,18 +131,19 @@ public class SettingsService {
             Map.entry(KEY_VIDEO_MAX_MB, "120"),
             Map.entry(KEY_IMAGE_VARIANT, "true"),
             Map.entry(KEY_DEFAULT_MEDIA_MODE, "cg"),
+            Map.entry(KEY_DEFAULT_THEME, "paper"),
             Map.entry(KEY_HOME_HERO_SIZE, "medium"),
             Map.entry(KEY_COMPANY_ENABLED, "true"),
             Map.entry(KEY_LOCALIZATION_ENABLED, "true"),
             Map.entry(KEY_CANVAS_CALIBRATE_MODE, "auto"),
-            Map.entry(KEY_ARTIFACT_NEXUS, "http://127.0.0.1:8081/repository/galworld-artifacts"),
-            // 默认留空：镜像前缀由 GALWORLD_ARTIFACT_MIRRORS / galworld.artifacts.mirrors 提供
+            Map.entry(KEY_ARTIFACT_NEXUS, "http://127.0.0.1:8081/repository/moeshelf-artifacts"),
+            // 默认留空：镜像前缀由 MOESHELF_ARTIFACT_MIRRORS / moeshelf.artifacts.mirrors 提供
             Map.entry(KEY_ARTIFACT_MIRRORS, ""),
-            // 默认留空：仓库地址随部署环境由 GALWORLD_REPO_URL / galworld.repo-url 提供，
+            // 默认留空：仓库地址随部署环境由 MOESHELF_REPO_URL / moeshelf.repo-url 提供，
             // 代码里不写死任何内网域名。
             Map.entry(KEY_REPO_URL, ""),
             Map.entry(KEY_REPO_URL_PUBLIC, "true"),
-            // 同样留空：更新源由 GALWORLD_UPDATE_API_BASE / _REPO / _WEB_BASE 提供
+            // 同样留空：更新源由 MOESHELF_UPDATE_API_BASE / _REPO / _WEB_BASE 提供
             Map.entry(KEY_UPDATE_API_BASE, ""),
             Map.entry(KEY_UPDATE_REPO, ""),
             Map.entry(KEY_UPDATE_WEB_BASE, ""),
@@ -136,6 +151,7 @@ public class SettingsService {
 
     /** 运维类设置：只允许在 /api/admin/settings 修改，普通设置接口拒绝 */
     public static final java.util.Set<String> ADMIN_KEYS = java.util.Set.of(
+            KEY_AUTH_ENABLED,
             KEY_COVER_MAX_COUNT,
             KEY_CG_MAX_COUNT,
             KEY_IMAGE_MAX_MB,
@@ -171,46 +187,46 @@ public class SettingsService {
     private volatile long snapshotAt;
 
     /**
-     * application.yml / 环境变量里配置的元件仓库地址（GALWORLD_ARTIFACT_NEXUS）。
+     * application.yml / 环境变量里配置的元件仓库地址（MOESHELF_ARTIFACT_NEXUS）。
      *
      * 它是 {@code artifactNexusBase} 的「默认值」，只在设置里没有显式改动时生效。
      * 不能只在 DEFAULTS 里写死 127.0.0.1：那样页面上显示的和实际用的会不一致，
      * 用户一次「原样保存」就把内网地址固化成库里的 127.0.0.1，压掉环境变量。
      */
-    @org.springframework.beans.factory.annotation.Value("${galworld.artifacts.nexus-base:}")
+    @org.springframework.beans.factory.annotation.Value("${moeshelf.artifacts.nexus-base:}")
     private String configuredNexusBase = "";
 
     /**
-     * 部署环境里配置的元件下载镜像前缀（GALWORLD_ARTIFACT_MIRRORS / galworld.artifacts.mirrors），
+     * 部署环境里配置的元件下载镜像前缀（MOESHELF_ARTIFACT_MIRRORS / moeshelf.artifacts.mirrors），
      * 逗号分隔。它是 {@code artifactMirrors} 的默认值，设置里没有显式改动时生效；
      * 显式置空表示不使用镜像，只走 Nexus。
      */
-    @org.springframework.beans.factory.annotation.Value("${galworld.artifacts.mirrors:}")
+    @org.springframework.beans.factory.annotation.Value("${moeshelf.artifacts.mirrors:}")
     private String configuredArtifactMirrors;
 
     /**
-     * 部署环境里配置的仓库地址（GALWORLD_REPO_URL / galworld.repo-url）。
+     * 部署环境里配置的仓库地址（MOESHELF_REPO_URL / moeshelf.repo-url）。
      *
      * 与元件仓库地址同理：它是 {@code repoUrl} 的默认值，设置里没有显式改动时才生效，
      * 这样换环境不用改库。
      */
-    @org.springframework.beans.factory.annotation.Value("${galworld.repo-url:}")
+    @org.springframework.beans.factory.annotation.Value("${moeshelf.repo-url:}")
     private String configuredRepoUrl = "";
 
     /**
-     * 部署环境里配置的更新源（GALWORLD_UPDATE_API_BASE / _REPO / _WEB_BASE）。
+     * 部署环境里配置的更新源（MOESHELF_UPDATE_API_BASE / _REPO / _WEB_BASE）。
      *
      * <p>同上：这三个是 {@code updateApiBase} / {@code updateRepo} / {@code updateWebBase}
      * 的默认值。设置里没有显式改动时用环境变量，改过之后以设置里的值为准，
      * 这样换镜像站不用改库、也不用重启。
      */
-    @org.springframework.beans.factory.annotation.Value("${galworld.update.api-base:}")
+    @org.springframework.beans.factory.annotation.Value("${moeshelf.update.api-base:}")
     private String configuredUpdateApiBase = "";
 
-    @org.springframework.beans.factory.annotation.Value("${galworld.update.repo:}")
+    @org.springframework.beans.factory.annotation.Value("${moeshelf.update.repo:}")
     private String configuredUpdateRepo = "";
 
-    @org.springframework.beans.factory.annotation.Value("${galworld.update.web-base:}")
+    @org.springframework.beans.factory.annotation.Value("${moeshelf.update.web-base:}")
     private String configuredUpdateWebBase = "";
 
     public SettingsService(SettingRepository repo, ApplicationEventPublisher publisher,
@@ -260,12 +276,12 @@ public class SettingsService {
                 && !configuredUpdateRepo.isBlank()) {
             return configuredUpdateRepo.trim().replaceAll("^/+|/+$", "");
         }
+        if (KEY_ARTIFACT_MIRRORS.equals(key) && configuredArtifactMirrors != null) {
+            return normalizeMirrors(configuredArtifactMirrors);
+        }
         if (KEY_UPDATE_WEB_BASE.equals(key) && configuredUpdateWebBase != null
                 && !configuredUpdateWebBase.isBlank()) {
             return configuredUpdateWebBase.trim().replaceAll("/+$", "");
-        }
-        if (KEY_ARTIFACT_MIRRORS.equals(key) && configuredArtifactMirrors != null) {
-            return normalizeMirrors(configuredArtifactMirrors);
         }
         return DEFAULTS.get(key);
     }
@@ -319,32 +335,73 @@ public class SettingsService {
         repo.findById(from).ifPresent(s -> repo.save(new Setting(to, s.getValue())));
     }
 
-    @Transactional(readOnly = true)
-    public Map<String, String> all() {
+    // 快照仅在服务内部使用。对外按白名单投影，绝不把其他账号的行返回给调用方。
+    private Map<String, String> stored() {
+        boolean writing = TransactionSynchronizationManager.isActualTransactionActive()
+                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly();
         Map<String, String> cached = snapshot;
-        if (cached != null && System.currentTimeMillis() - snapshotAt < CACHE_TTL_MS) {
+        if (!writing && cached != null && System.currentTimeMillis() - snapshotAt < CACHE_TTL_MS) {
             return cached;
         }
         Map<String, String> out = new LinkedHashMap<>();
-        for (String key : DEFAULTS.keySet()) {
-            out.put(key, defaultOf(key));
-        }
         repo.findAll().forEach(s -> out.put(s.getKey(), s.getValue()));
         Map<String, String> frozen = java.util.Collections.unmodifiableMap(out);
-        snapshot = frozen;
-        snapshotAt = System.currentTimeMillis();
+        if (!writing) {
+            snapshot = frozen;
+            snapshotAt = System.currentTimeMillis();
+        }
         return frozen;
+    }
+
+    private static String storageKey(String user, String key) {
+        return user == null || ADMIN_KEYS.contains(key) ? key : user + ":" + key;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, String> all() {
+        String user = CurrentUser.accountId();
+        Map<String, String> rows = stored();
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String key : DEFAULTS.keySet()) {
+            out.put(key, rows.getOrDefault(storageKey(user, key), defaultOf(key)));
+        }
+        return java.util.Collections.unmodifiableMap(out);
     }
 
     @Transactional(readOnly = true)
     public String get(String key) {
-        String v = all().get(key);
-        return v != null ? v : defaultOf(key);
+        if (!DEFAULTS.containsKey(key)) return null;
+        return stored().getOrDefault(storageKey(CurrentUser.accountId(), key), defaultOf(key));
+    }
+
+    public String mediaMode(String gameId, String legacy) {
+        String user = CurrentUser.accountId();
+        return user == null ? legacy : stored().get(storageKey(user, "media:" + gameId));
+    }
+
+    @Transactional
+    public void setMediaMode(String gameId, String mode) {
+        String user = java.util.Objects.requireNonNull(CurrentUser.accountId());
+        repo.save(new Setting(storageKey(user, "media:" + gameId), mode));
+        invalidate();
+    }
+
+    private void invalidate() {
+        snapshot = null;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { snapshot = null; }
+            });
+        }
     }
 
     @Transactional(readOnly = true)
     public int idleStopMinutes() {
-        String v = get(KEY_IDLE_STOP_MINUTES);
+        return idleStopMinutes(CurrentUser.accountId());
+    }
+
+    public int idleStopMinutes(String user) {
+        String v = stored().getOrDefault(storageKey(user, KEY_IDLE_STOP_MINUTES), defaultOf(KEY_IDLE_STOP_MINUTES));
         try {
             return Math.max(0, Integer.parseInt(v.trim()));
         } catch (RuntimeException e) {
@@ -435,6 +492,12 @@ public class SettingsService {
         return HERO_SIZES.contains(v) ? v : "medium";
     }
 
+    /** 站点默认主题；库里存了非法值（手工改库）时回退 paper，避免下发未知 id */
+    public String defaultTheme() {
+        String v = get(KEY_DEFAULT_THEME);
+        return THEMES.contains(v) ? v : "paper";
+    }
+
     /** 元件仓库根地址（末尾不带斜杠），用于拼 manifest.json 与元件相对路径 */
     public String artifactNexusBase() {
         return get(KEY_ARTIFACT_NEXUS).trim();
@@ -492,12 +555,16 @@ public class SettingsService {
             return all();
         }
         // 任何一次保存都清快照：写失败回滚时下面还会读到库里的旧值，不会脏缓存
-        snapshot = null;
+        invalidate();
+        String user = CurrentUser.accountId();
         for (Map.Entry<String, String> e : patch.entrySet()) {
             String key = e.getKey();
             String value = e.getValue() == null ? "" : e.getValue().trim();
             if (!DEFAULTS.containsKey(key)) {
                 throw new IllegalArgumentException(I18n.t("未知设置项: {0}", key));
+            }
+            if (KEY_AUTH_ENABLED.equals(key) && !value.equals("true") && !value.equals("false")) {
+                throw new IllegalArgumentException(I18n.t("登录模块开关无效"));
             }
             if (KEY_SWITCH_MODE.equals(key) && !(value.equals("tab") || value.equals("page"))) {
                 throw new IllegalArgumentException(I18n.t("switchMode 只能是 tab 或 page"));
@@ -624,6 +691,12 @@ public class SettingsService {
                     throw new IllegalArgumentException(I18n.t("homeHeroSize 只能是 medium 或 off"));
                 }
             }
+            if (KEY_DEFAULT_THEME.equals(key)) {
+                if (!THEMES.contains(value)) {
+                    throw new IllegalArgumentException(
+                            I18n.t("defaultTheme 只能是 obsidian、midnight、sakura 或 paper"));
+                }
+            }
             if (KEY_ARTIFACT_NEXUS.equals(key)) {
                 // 去掉末尾斜杠，方便下载器直接拼 "/manifest.json"
                 value = value.replaceAll("/+$", "");
@@ -683,11 +756,12 @@ public class SettingsService {
             }
             // 存成默认值等于没设置：删掉这行，让环境变量/内置默认重新生效。
             // 否则页面把当前显示值原样保存一次，就把默认值固化成「显式设置」，
-            // 反过来压掉 GALWORLD_ARTIFACT_NEXUS 这类环境变量（2026-11-09 真机踩到）。
+            // 反过来压掉 MOESHELF_ARTIFACT_NEXUS 这类环境变量（2026-11-09 真机踩到）。
+            String row = storageKey(user, key);
             if (value.equals(defaultOf(key))) {
-                repo.findById(key).ifPresent(repo::delete);
+                repo.findById(row).ifPresent(repo::delete);
             } else {
-                repo.save(new Setting(key, value));
+                repo.save(new Setting(row, value));
             }
         }
         // 开关开启时通知回填任务在后台补生成派生图；关闭时不发布（没有要生成的东西）
@@ -707,7 +781,7 @@ public class SettingsService {
         }
         // 默认语言变了：翻译服务缓存的是旧值，事务提交后刷新。
         // 提交前刷新会让后台线程读不到新值（与派生图事件同理）。
-        if (patch.containsKey(KEY_LANGUAGE)) {
+        if (user == null && patch.containsKey(KEY_LANGUAGE)) {
             if (TransactionSynchronizationManager.isSynchronizationActive()) {
                 TransactionSynchronizationManager.registerSynchronization(
                         new TransactionSynchronization() {

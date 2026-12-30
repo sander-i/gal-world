@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gal World - Windows 侧游戏注册 CLI（对应 Linux 的 deploy/bin/galworld）
+  MoeShelf - Windows 侧游戏注册 CLI（对应 Linux 的 deploy/bin/moeshelf）
 
 .DESCRIPTION
   约定与 Linux 版一致：game.env 是运行时参数的唯一真相，Portal 只把它投影进数据库。
@@ -8,9 +8,9 @@
   端口统一指向 Moonlight Web（所有游戏共用）。
 
 .EXAMPLE
-  .\galworld.ps1 add sample-game --name "示例游戏" --exe "D:\Games\sample-game\game.exe"
-  .\galworld.ps1 list
-  .\galworld.ps1 start sample-game
+  .\moeshelf.ps1 add sample-game --name "示例游戏" --exe "D:\Games\sample-game\game.exe"
+  .\moeshelf.ps1 list
+  .\moeshelf.ps1 start sample-game
 #>
 
 # SPDX-License-Identifier: MIT
@@ -37,7 +37,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$Root = if ($env:GALWORLD_ROOT) { $env:GALWORLD_ROOT } else { Join-Path $env:USERPROFILE 'galworld' }
+if ($env:MOESHELF_ROOT) { $Root = $env:MOESHELF_ROOT }
+elseif ($env:GALWORLD_ROOT) { $Root = $env:GALWORLD_ROOT }
+elseif (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'moeshelf')) -and
+    (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'galworld'))) {
+  $Root = Join-Path $env:USERPROFILE 'galworld'
+} else {
+  $Root = Join-Path $env:USERPROFILE 'moeshelf'
+}
 $Games = Join-Path $Root 'games'
 
 function Read-GameEnv([string]$path) {
@@ -85,7 +92,7 @@ switch ($Command) {
   }
 
   'add' {
-    if (-not $Id -or -not $Name -or -not $Exe) { throw '用法: galworld.ps1 add <id> --name <显示名> --exe <绝对路径>' }
+    if (-not $Id -or -not $Name -or -not $Exe) { throw '用法: moeshelf.ps1 add <id> --name <显示名> --exe <绝对路径>' }
     if (-not (Test-Path -LiteralPath $Exe)) { throw "找不到 exe：$Exe" }
     $dir = Join-Path $Games $Id
     if (Test-Path -LiteralPath $dir) { throw "游戏 $Id 已存在" }
@@ -107,7 +114,7 @@ switch ($Command) {
   }
 
   'remove' {
-    if (-not $Id) { throw '用法: galworld.ps1 remove <id>' }
+    if (-not $Id) { throw '用法: moeshelf.ps1 remove <id>' }
     $dir = Join-Path $Games $Id
     if (-not (Test-Path -LiteralPath $dir)) { throw "没有这个游戏：$Id" }
     try { Invoke-Portal 'POST' "/api/games/$Id/stop" } catch { }
@@ -117,13 +124,13 @@ switch ($Command) {
   }
 
   'start' {
-    if (-not $Id) { throw '用法: galworld.ps1 start <id>' }
+    if (-not $Id) { throw '用法: moeshelf.ps1 start <id>' }
     Invoke-Portal 'POST' "/api/games/$Id/start"
     Write-Host "已请求启动 $Id"
   }
 
   'stop' {
-    if (-not $Id) { throw '用法: galworld.ps1 stop <id>' }
+    if (-not $Id) { throw '用法: moeshelf.ps1 stop <id>' }
     Invoke-Portal 'POST' "/api/games/$Id/stop"
     Write-Host "已请求停止 $Id"
   }

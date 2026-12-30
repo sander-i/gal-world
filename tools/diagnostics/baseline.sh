@@ -6,11 +6,11 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 G=sample-game
-D="$HOME/galworld/games/$G"
+D="$HOME/moeshelf/games/$G"
 
 echo "=== 完全停止"
-systemctl --user stop "galworld-game@$G.service" 2>/dev/null
-systemctl --user reset-failed "galworld-game@$G.service" 2>/dev/null
+systemctl --user stop "moeshelf-game@$G.service" 2>/dev/null
+systemctl --user reset-failed "moeshelf-game@$G.service" 2>/dev/null
 for p in $(ps -eo pid,args | awk '/sample-game\.exe|winedbg|venv\/bin\/selkies/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done
 WINEPREFIX="$D/wineprefix" wineserver -k 2>/dev/null
 for p in $(ps -eo pid,args | awk '/Xvfb :2 / && !/awk/ {print $1}'); do kill "$p" 2>/dev/null; done
@@ -24,7 +24,7 @@ md5sum "$D/savedata_cn/system.dat"
 echo "=== 直接跑（不经 systemd，便于观察）"
 export WINEPREFIX="$D/wineprefix"
 export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
-export ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-$G.conf"
+export ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-$G.conf"
 export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
 export LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 DISPLAY=:2
 
@@ -39,7 +39,7 @@ echo "--- 播放端:"
 head -1 /proc/asound/card0/pcm0p/sub0/status
 
 echo "--- 采集电平（标题画面，通常无BGM）:"
-timeout 3 parecord -d gal_sample-game.monitor --file-format=wav --rate=44100 --channels=2 --format=s16le /tmp/a.wav 2>/dev/null
+timeout 3 parecord -d moeshelf_sample-game.monitor --file-format=wav --rate=44100 --channels=2 --format=s16le /tmp/a.wav 2>/dev/null
 python3 -c "
 import wave,struct,os
 p='/tmp/a.wav'
@@ -55,7 +55,7 @@ echo "--- 点击 START 进游戏"
 xdotool mousemove 116 169; sleep 0.4; xdotool click 1
 sleep 6
 head -1 /proc/asound/card0/pcm0p/sub0/status
-timeout 4 parecord -d gal_sample-game.monitor --file-format=wav --rate=44100 --channels=2 --format=s16le /tmp/b.wav 2>/dev/null
+timeout 4 parecord -d moeshelf_sample-game.monitor --file-format=wav --rate=44100 --channels=2 --format=s16le /tmp/b.wav 2>/dev/null
 python3 -c "
 import wave,struct,os
 p='/tmp/b.wav'

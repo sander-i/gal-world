@@ -1,6 +1,6 @@
 # 第三方组件声明 / Third-Party Notices
 
-Gal World 本体以 MIT 许可证发布（见 [`LICENSE`](LICENSE)）。本文件列出随发布物分发的第三方组件、其许可证，以及许可证全文所在位置。
+MoeShelf 本体以 MIT 许可证发布（见 [`LICENSE`](LICENSE)）。本文件列出随发布物分发的第三方组件、其许可证，以及许可证全文所在位置。
 
 本仓库**不包含**游戏本体、汉化补丁、游戏素材；也不包含下述部署期外部组件（Sunshine、Moonlight、Wine、Selkies、VB-Cable）的二进制——这些组件由部署流程在目标机器上从上游或内网镜像获取，按各自许可证使用。
 
@@ -8,11 +8,16 @@ Gal World 本体以 MIT 许可证发布（见 [`LICENSE`](LICENSE)）。本文�
 
 ---
 
-## 1. 后端（随 `gal-world-portal-*.jar` 分发的 `BOOT-INF/lib/`）
+## 1. 后端（Portal 与可选登录模块）
+
+`moeshelf-auth-*.jar` 复用下表中的 Spring Boot、Spring Framework（含 JDBC）、Tomcat、
+Jackson、HikariCP、H2、日志和相关运行时依赖。登录模块另含 Spring Security Crypto。
+两个 jar 的第三方库均以独立 jar 保留在 `BOOT-INF/lib/`。
 
 | 组件 | 版本 | 许可证 | 备注 |
 |---|---|---|---|
 | Spring Boot / Spring Framework（spring-*、spring-boot-*） | 3.3.5 / 6.1.14 | Apache-2.0 | |
+| Spring Security Crypto | 6.5.11 | Apache-2.0 | 仅登录模块，BCrypt，见 [许可证](licenses/spring-security-crypto-LICENSE.txt) |
 | Apache Tomcat Embed（tomcat-embed-core / -el / -websocket） | 10.1.31 | Apache-2.0 | |
 | Jackson（jackson-annotations / -core / -databind / -datatype-jdk8 / -datatype-jsr310 / -module-parameter-names） | 2.17.2 | Apache-2.0 | |
 | Apache Commons（codec / compress / io / lang3） | 1.16.1 / 1.26.1 / 2.15.1 / 3.14.0 | Apache-2.0 | |
@@ -84,7 +89,7 @@ Gal World 本体以 MIT 许可证发布（见 [`LICENSE`](LICENSE)）。本文�
 | Selkies | 2.2.0 | MPL-2.0 | 上游 GitHub Release（selkies-project/selkies），pip 安装 |
 | VB-Cable（VB-Audio） | 45.0 | Donationware | 上游官方站点，安装前请阅读其 EULA |
 
-**分发边界**：本项目的元件镜像（Nexus `galworld-artifacts` 仓库）仅供部署者本人内网自用，不对外提供下载，因此不构成对上述 GPL-3.0 组件的对外分发。若将该镜像对外开放，需自行满足各许可证的分发义务（GPL-3.0 需随二进制提供对应源码或书面提供承诺）。
+**分发边界**：本项目的元件镜像（Nexus `moeshelf-artifacts` 仓库）仅供部署者本人内网自用，不对外提供下载，因此不构成对上述 GPL-3.0 组件的对外分发。若将该镜像对外开放，需自行满足各许可证的分发义务（GPL-3.0 需随二进制提供对应源码或书面提供承诺）。
 
 ---
 

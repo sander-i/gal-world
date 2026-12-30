@@ -4,9 +4,13 @@
 -->
 
 <script setup>
+import { ADMIN_TOKEN_KEY, auth } from '../auth.js'
+import AuthModulePanel from '../components/AuthModulePanel.vue'
+import AuthUsers from '../components/AuthUsers.vue'
 import { onLocaleChange, reloadI18n, t } from '../i18n.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, getWriteToken, setWriteToken } from '../api'
+import { migrateSessionStorage } from '../legacy-storage.js'
 import { confirmAction, notify } from '../feedback'
 import { formatBytes } from '../format'
 import { releasesUrl, tagUrl } from '../repo-links'
@@ -14,8 +18,7 @@ import { runUninstallSteps, uninstallSequence } from '../uninstall-sequence'
 import { installSequence, runInstallSteps } from '../install-sequence'
 import { canApply, canOverride, confirmText, isActivePhase, overrideConfirmText, phaseLabel, updateMessage } from '../update'
 
-const TOKEN_KEY = 'galworld.adminToken'
-const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')
+const token = ref(migrateSessionStorage(ADMIN_TOKEN_KEY, 'galworld.adminToken') || '')
 const settings = ref(null)
 const busy = ref(false)
 
@@ -31,20 +34,10 @@ const writeTokenSaved = computed(() => !!savedWriteToken.value.trim())
  * 例外是服务端确实启用了写接口保护（writeTokenConfigured），那时不填
  * 令牌所有写操作都会 403，必须留着入口。
  */
-const showWriteToken = computed(() => !about.value.deployTokenConfigured
-  || about.value.writeTokenConfigured)
+const showWriteToken = computed(() => !auth.enforcing && (!about.value.deployTokenConfigured
+  || about.value.writeTokenConfigured))
 /** 输入框不预填旧令牌：预填会让占位文案永远不可见，直接输入还会拼成旧+新 */
 const writeToken = ref('')
-/**
- * 这两条是 grep 命令，匹配后端启动日志里的原文。
- * 日志文案在 WriteSecurity / DeploySecurity 里硬编码中文、不走语言包，
- * 所以这里不能包 t()——翻译后 grep 就匹配不到了。
- */
-const WRITE_TOKEN_CMD =
-  "journalctl --user -u galworld-portal --no-pager | grep '写接口令牌：' | tail -1"
-/** 部署令牌：未配置 GALWORLD_DEPLOY_TOKEN 时每次启动随机生成，只出现在启动日志里 */
-const DEPLOY_TOKEN_CMD =
-  "journalctl --user -u galworld-portal --no-pager | grep '随机令牌' | tail -1"
 function saveWriteToken() {
   if (!writeToken.value.trim()) return
   setWriteToken(writeToken.value)
@@ -70,7 +63,6 @@ async function clearWriteToken() {
 const environment = ref([])
 const os = ref(null)
 /** 查询命令只对 Linux/systemd 有效；Windows 部署由计划任务拉起，没有 journald */
-const isWindows = computed(() => os.value?.kind === 'WINDOWS')
 const envError = ref(false)
 const selectedEnvKey = ref('')
 const account = ref(null)
@@ -207,7 +199,7 @@ function startUpdatePolling() {
 
 async function pollUpdateStatus() {
   try {
-    updateStatus.value = await api.updateStatus()
+    updateStatus.value = await api.updateStatus(token.value.trim())
     // 阶段进入终态（或空闲）后停止轮询；页面刷新后看到进行中的任务会自动续上
     if (isActivePhase(updateStatus.value.phase)) startUpdatePolling()
     else stopUpdatePolling()
@@ -224,12 +216,12 @@ async function submitUpdate(version, confirm, override, prompt, confirmLabel) {
   // 先起轮询再发 POST：门户可能在响应返回前就开始重启，不能等 POST 成功才起定时器。
   startUpdatePolling()
   try {
-    await api.applyUpdate({ version, confirm, override })
+    await api.applyUpdate({ version, confirm, override }, token.value.trim())
   } catch (e) {
     // POST 失败可能只是重启导致的连接中断：状态文件显示活跃阶段时不算启动失败。
     let known = false
     try {
-      updateStatus.value = await api.updateStatus()
+      updateStatus.value = await api.updateStatus(token.value.trim())
       known = true
     } catch {
       // Portal 正在重启，状态暂时读不到
@@ -273,7 +265,7 @@ async function applyOverrideUpdate() {
 
 // ---------------- 项目仓库 ----------------
 
-/** 项目仓库地址：可改，默认取 GALWORLD_REPO_URL；显示在「设置 → 关于」 */
+/** 项目仓库地址：可改，默认取 MOESHELF_REPO_URL；显示在「设置 → 关于」 */
 const repoUrl = ref('')
 
 function syncRepoUrl() {
@@ -292,7 +284,7 @@ function setRepoUrlPublic(on) {
 
 /**
  * 更新源三项：发布接口根地址、仓库路径、仓库网页根地址。
- * 默认取 GALWORLD_UPDATE_API_BASE / _REPO / _WEB_BASE，管理页改完立即生效，
+ * 默认取 MOESHELF_UPDATE_API_BASE / _REPO / _WEB_BASE，管理页改完立即生效，
  * 内网或镜像部署替换掉 GitHub 即可。
  */
 const updateApiBase = ref('')
@@ -337,6 +329,8 @@ async function saveArtifactSources() {
 // ---------------- 一键部署 ----------------
 
 const deployOs = ref('')
+/** HOST 或 CONTAINER：由后端自动检测，可用 MOESHELF_DEPLOY_MODE 覆盖 */
+const deployRuntimeMode = ref('HOST')
 const deploySteps = ref([])
 /** 提权入口状态：{ path, present, version, expected } */
 const deployElevation = ref(null)
@@ -360,9 +354,16 @@ const uninstallSteps = computed(() => deploySteps.value.filter((s) => s.uninstal
  * 提权入口提示：没装或版本与 jar 不一致时，一键部署会退回要 sudo 密码的老路径。
  * 版本号由服务端比对（jar 里的期望值 vs 磁盘脚本头部标记），这里只负责显示。
  */
+const isContainer = computed(() => deployRuntimeMode.value === 'CONTAINER')
+
+const containerNotice = computed(() => {
+  if (deployOs.value !== 'LINUX' || !isContainer.value) return ''
+  return t("容器模式：当前门户运行在容器内，一键部署直接在容器内执行，不需要 sudo 与 systemd；仍需宿主机加载 snd-aloop 并挂载 /dev/snd 才能串流音频。")
+})
+
 const elevationWarning = computed(() => {
   const e = deployElevation.value
-  if (!e || deployOs.value !== 'LINUX') return ''
+  if (!e || deployOs.value !== 'LINUX' || isContainer.value) return ''
   if (!e.present) {
     return t("未发现提权入口 {0}：一键安装会要求 sudo 密码。重跑 deploy.sh（需要一次 root）可自动安装。", e.path)
   }
@@ -432,6 +433,7 @@ async function loadDeployStatus() {
   if (!tk) {
     deploySteps.value = []
     deployElevation.value = null
+    deployRuntimeMode.value = 'HOST'
     return
   }
   deployLoading.value = true
@@ -439,6 +441,7 @@ async function loadDeployStatus() {
   try {
     const d = await api.deployStatus(tk)
     deployOs.value = d.os || ''
+    deployRuntimeMode.value = d.runtimeMode || 'HOST'
     allowSudo.value = d.allowSudoPassword === true
     deployElevation.value = d.elevation || null
     deploySteps.value = d.steps || []
@@ -531,18 +534,21 @@ async function runInstallAll() {
     return
   }
   const titles = pending.map((id) => snapshot.find((s) => s.id === id)?.title || id)
+  const allowPassword = allowSudo.value && !isContainer.value
   const needsSudo = pending.some((id) => snapshot.find((s) => s.id === id)?.runAs === 'ADMIN')
-  const sudoHint = needsSudo && allowSudo.value && !deploySudo.value
+  const sudoHint = needsSudo && allowPassword && !deploySudo.value
     ? t('\n注意：这批里有需要提权的步骤，但上面没填 sudo 密码，可能会停在「需提权」。')
     : ''
-  const ok = await confirmAction(
-    t("将依次执行 {0} 个步骤：\n{1}\n\n只安装运行时组件，不会改动 games/ 与 data/ 里的游戏与存档。\n需要提权的步骤复用同一份 sudo 凭据；页面要求输入密码时请先填好再点开始。{2}", titles.length, titles.join('\n'), sudoHint),
+  const confirmText = isContainer.value
+    ? t("将依次执行 {0} 个步骤：\n{1}\n\n只安装容器内运行时组件（不使用 sudo 与 systemd），不会改动 games/ 与 data/ 里的游戏与存档。", titles.length, titles.join('\n'))
+    : t("将依次执行 {0} 个步骤：\n{1}\n\n只安装运行时组件，不会改动 games/ 与 data/ 里的游戏与存档。\n需要提权的步骤复用同一份 sudo 凭据；页面要求输入密码时请先填好再点开始。{2}", titles.length, titles.join('\n'), sudoHint)
+  const ok = await confirmAction(confirmText,
     { title: t('一键安装环境'), confirmText: t('开始安装') },
   )
   if (!ok) return
   installing.value = true
   // 密码整轮复用：中途清空会让后面的 ADMIN 步骤无法提权
-  const sudoPassword = allowSudo.value ? deploySudo.value : ''
+  const sudoPassword = allowPassword ? deploySudo.value : ''
   try {
     const result = await runInstallSteps(seq, snapshot, (step) => {
       const sudo = step.runAs === 'ADMIN' ? sudoPassword : ''
@@ -575,7 +581,11 @@ async function runUninstallAll() {
       + t('只保留：门户本体（jar、计划任务、数据库、证书）、游戏与存档、Java。\n')
       + t('虚拟声卡是驱动，卸载后需要重启一次才彻底移除。\n')
       + t('卸载后 portal 仍可访问，但串流环境需要重新「一键安装」才能恢复。')
-    : t('会删除：Wine、Selkies venv、音频与游戏单元、元件缓存，')
+    : isContainer.value
+      ? t('会删除：容器内 Wine、Selkies venv、运行时脚本、PulseAudio 配置与元件缓存。\n')
+        + t('容器基础包与基础镜像保持不变，卸载后需重新「一键安装」恢复串流。\n')
+        + t('只保留：门户本体（jar、运维脚本、数据库、证书）、游戏与存档、容器基础依赖。')
+      : t('会删除：Wine、Selkies venv、音频与游戏单元、元件缓存，')
       + t('并 purge xvfb / PulseAudio / python3-venv / 中文字体与全部 i386 包（含 i386 架构）。\n')
       + t('只保留：门户本体（jar、单元、数据库、证书）、游戏与存档、JDK、linger。\n')
       + t('Linux 会移除当前账号的 audio 组关系；若该账号还用于其他音频用途，需事后手工加回。\n')
@@ -587,7 +597,7 @@ async function runUninstallAll() {
   if (!ok) return
   uninstalling.value = true
   // 密码整轮复用：中途清空会让后面的 ADMIN 步骤无法提权
-  const sudoPassword = allowSudo.value ? deploySudo.value : ''
+  const sudoPassword = allowSudo.value && !isContainer.value ? deploySudo.value : ''
   try {
     const result = await runUninstallSteps(seq, snapshot, (step) => {
       const sudo = step.runAs === 'ADMIN' ? sudoPassword : ''
@@ -660,7 +670,7 @@ async function unlock() {
   busy.value = true
   try {
     settings.value = await api.adminSettings(tk)
-    sessionStorage.setItem(TOKEN_KEY, tk)
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, tk)
     syncRepoUrl()
     syncUpdateSource()
     syncArtifactSources()
@@ -670,14 +680,14 @@ async function unlock() {
     pollUpdateStatus()
   } catch (e) {
     settings.value = null
-    notify.error(e.message.includes('403') ? t('令牌无效或来源不在允许网段') : t('读取失败：') + e.message)
+    notify.error(e.status === 403 ? t('令牌无效或来源不在允许网段') : t('读取失败：') + e.message)
   } finally {
     busy.value = false
   }
 }
 
 function lock() {
-  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(ADMIN_TOKEN_KEY)
   token.value = ''
   settings.value = null
   deploySteps.value = []
@@ -930,28 +940,16 @@ onBeforeUnmount(() => {
     <div class="admin-warn">
       {{ t("此页面的修改会影响所有用户与服务器状态：上传上限、磁盘占用、下载源、系统部署。") }}</div>
 
+    <AuthUsers v-if="auth.user?.role === 'ADMIN'" />
+
     <section v-if="!authed" class="panel">
       <div class="panel-head"><h2>{{ t("需要部署令牌") }}</h2></div>
       <p v-if="about.deployTokenConfigured" class="muted-sm" style="margin-bottom:14px">
-        {{ t("部署者已通过") }}<code>GALWORLD_DEPLOY_TOKEN</code> {{ t("或") }}<code>galworld.deploy.token</code>
+        {{ t("部署者已通过") }}<code>MOESHELF_DEPLOY_TOKEN</code> {{ t("或") }}<code>moeshelf.deploy.token</code>
         {{ t("固定令牌，启动日志不再打印，请向部署者索取。") }}</p>
-      <template v-else>
-        <p class="muted-sm" style="margin-bottom:14px">
-          {{ t("未配置固定令牌：每次启动随机生成，只出现在启动日志里，重启后即失效。") }}</p>
-        <div class="env-command" style="margin-bottom:14px">
-          <div class="env-command-head">
-            <span>{{ isWindows ? t('服务器查询命令（Windows 不支持 journalctl）') : t('服务器查询命令') }}</span>
-            <span v-if="!isWindows" class="env-command-lang">bash</span>
-            <button v-if="!isWindows" class="link-btn env-copy" @click="copyCommand(DEPLOY_TOKEN_CMD)">{{ t("复制") }}</button>
-          </div>
-          <pre v-if="!isWindows">{{ DEPLOY_TOKEN_CMD }}</pre>
-        </div>
-        <p v-if="isWindows" class="muted-sm" style="margin-bottom:14px">
-          {{ t("Windows 部署由计划任务拉起门户，没有 journald；请查看启动控制台输出， 或设置环境变量") }}<code>GALWORLD_DEPLOY_TOKEN</code> {{ t("固定令牌。") }}</p>
-        <p v-else class="muted-sm" style="margin-bottom:14px">
-          {{ t("输出行冒号后即当前令牌。命令需在门户运行用户下执行（通常不是登录账号， 例如") }}<code>sudo -u claude XDG_RUNTIME_DIR=/run/user/$(id -u claude) ...</code>）。
-        </p>
-      </template>
+      <p v-else class="muted-sm">
+        {{ t("部署令牌保存在服务器的 {0}，重启后仍有效。", "MOESHELF_ROOT/data/deploy-token") }}
+      </p>
       <div class="deploy-token-row">
         <input v-model="token" class="input" type="password" :placeholder="t('部署令牌')"
                @keyup.enter="unlock" />
@@ -962,13 +960,15 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else>
+      <AuthModulePanel :deploy-token="token.trim()" />
+
       <section v-if="showWriteToken" id="write-token" class="panel">
         <div class="panel-head">
           <h2>{{ t("写接口令牌") }}</h2>
           <span class="muted-sm">{{ t("与部署令牌不同 · 仅本机浏览器") }}</span>
         </div>
         <p class="muted-sm" style="margin-bottom:14px">
-          {{ t("服务端配置了") }}<code>GALWORLD_WRITE_TOKEN</code>{{ t("（或") }}<code>galworld.write.token</code>{{ t("）时， 启动、上传、改设置都会被拒绝（403），需要在这里填入同一个令牌。 这里只保存到本机 localStorage，不会修改服务端配置。") }}</p>
+          {{ t("服务端配置了") }}<code>MOESHELF_WRITE_TOKEN</code>{{ t("（或") }}<code>moeshelf.write.token</code>{{ t("）时， 启动、上传、改设置都会被拒绝（403），需要在这里填入同一个令牌。 这里只保存到本机 localStorage，不会修改服务端配置。") }}</p>
         <div class="deploy-token-row">
           <input
             v-model="writeToken"
@@ -984,19 +984,7 @@ onBeforeUnmount(() => {
         <p class="muted-sm" style="margin-top:10px">
           {{ t("本机：{0} · 服务端：{1}", writeTokenSaved ? t('已填写（保存在本机 localStorage）') : t('未填写'), about.writeTokenConfigured ? t('已启用写接口保护') : t('未启用写接口保护')) }}</p>
 
-        <div class="env-command" style="margin-top:16px">
-          <div class="env-command-head">
-            <span>{{ isWindows ? t('服务器查询命令（Windows 不支持 journalctl）') : t('服务器查询命令') }}</span>
-            <span v-if="!isWindows" class="env-command-lang">bash</span>
-            <span v-if="!isWindows" class="muted-sm">{{ t("在服务器上执行，输出行冒号后即当前令牌") }}</span>
-            <button v-if="!isWindows" class="link-btn env-copy" @click="copyCommand(WRITE_TOKEN_CMD)">{{ t("复制") }}</button>
-          </div>
-          <pre v-if="!isWindows">{{ WRITE_TOKEN_CMD }}</pre>
-        </div>
-        <p v-if="isWindows" class="muted-sm" style="margin-top:8px">
-          {{ t("Windows 部署由计划任务拉起门户，没有 journald；请查看启动控制台输出或自行重定向日志。") }}</p>
-        <p v-else class="muted-sm" style="margin-top:8px">
-          {{ t("输出为空表示服务端未启用写接口保护。命令读取的是门户启动日志， 令牌变更后需重启一次") }}<code>galworld-portal</code> {{ t("才会出现在最新日志里。") }}</p>
+        <p class="muted-sm">{{ t("请向部署者索取写接口令牌，日志中不显示令牌。") }}</p>
       </section>
 
       <section id="upload-limits" class="panel">
@@ -1145,12 +1133,12 @@ onBeforeUnmount(() => {
         <div class="artifact-sources">
           <h3>{{ t("项目仓库") }}</h3>
           <p class="muted-sm">
-            {{ t("显示在「设置 → 关于」的「代码仓库」链接。默认取部署配置 `GALWORLD_REPO_URL`，未配置时留空。") }}</p>
+            {{ t("显示在「设置 → 关于」的「代码仓库」链接。默认取部署配置 `MOESHELF_REPO_URL`，未配置时留空。") }}</p>
           <label class="artifact-label">{{ t("仓库地址") }}</label>
           <input
             v-model="repoUrl"
             class="input"
-            placeholder="https://example.com/owner/gal-world"
+            placeholder="https://example.com/owner/moeshelf"
           />
           <div class="backup-bar" style="margin-top:10px">
             <button class="btn" :disabled="busy" @click="saveRepoUrl">{{ t("保存仓库地址") }}</button>
@@ -1176,30 +1164,30 @@ onBeforeUnmount(() => {
         <div class="artifact-sources">
           <h3>{{ t("远程更新源") }}</h3>
           <p class="muted-sm">
-            {{ t("「检查更新 / 远程更新」从这个发布接口取 Release。默认取部署配置 `GALWORLD_UPDATE_API_BASE`、`GALWORLD_UPDATE_REPO`、`GALWORLD_UPDATE_WEB_BASE`； 连不上默认站时改成可用的镜像或自建实例，保存后 Portal 与更新器都按新地址走。") }}</p>
+            {{ t("「检查更新 / 远程更新」从这个发布接口取 Release。默认取部署配置 `MOESHELF_UPDATE_API_BASE`、`MOESHELF_UPDATE_REPO`、`MOESHELF_UPDATE_WEB_BASE`； 连不上默认站时改成可用的镜像或自建实例，保存后 Portal 与更新器都按新地址走。") }}</p>
           <label class="artifact-label">{{ t("发布接口根地址") }}</label>
           <input
             v-model="updateApiBase"
             class="input"
-            placeholder="https://gitee.com/api/v5/repos"
+            placeholder="https://api.github.com/repos"
           />
           <label class="artifact-label">{{ t("仓库路径") }}</label>
           <input
             v-model="updateRepo"
             class="input"
-            placeholder="owner/gal-world"
+            placeholder="owner/moeshelf"
           />
           <label class="artifact-label">{{ t("仓库网页根地址") }}</label>
           <input
             v-model="updateWebBase"
             class="input"
-            placeholder="https://gitee.com"
+            placeholder="https://github.com"
           />
           <div class="backup-bar" style="margin-top:10px">
             <button class="btn" :disabled="busy" @click="saveUpdateSource">{{ t("保存更新源") }}</button>
           </div>
           <p class="muted-sm" style="margin-top:12px">
-            {{ t("接口需兼容 GitHub / Gitee 的 Release API：`/repos/{owner}/{repo}/releases`。 私有仓库的只读令牌仍由 `GALWORLD_UPDATE_TOKEN` 提供，不在这里配置。") }}</p>
+            {{ t("接口需兼容 GitHub / Gitee 的 Release API：`/repos/{owner}/{repo}/releases`。 私有仓库的只读令牌仍由 `MOESHELF_UPDATE_TOKEN` 提供，不在这里配置。") }}</p>
         </div>
 
         <div class="artifact-sources">
@@ -1210,7 +1198,7 @@ onBeforeUnmount(() => {
           <input
             v-model="artifactNexus"
             class="input"
-            placeholder="http://127.0.0.1:8081/repository/galworld-artifacts"
+            placeholder="http://127.0.0.1:8081/repository/moeshelf-artifacts"
           />
           <label class="artifact-label">{{ t("镜像前缀（每行一个，按顺序回退）") }}</label>
           <textarea
@@ -1233,6 +1221,7 @@ onBeforeUnmount(() => {
               {{ t("{0}命令固定在后端，前端只能触发", deployOs ? deployOs + ' · ' : '') }}</span>
           </div>
           <p v-if="elevationWarning" class="muted-sm deploy-error">{{ elevationWarning }}</p>
+          <p v-if="containerNotice" class="muted-sm">{{ containerNotice }}</p>
           <div class="backup-bar">
             <button class="btn" :disabled="deployLoading" @click="loadDeployStatus">
               {{ deployLoading ? t('读取中…') : t('刷新部署状态') }}
@@ -1245,7 +1234,7 @@ onBeforeUnmount(() => {
           </div>
           <!-- 服务端允许页面提权时，这里提前收密码：一键安装中途弹不出输入框，
                等到 NEED_ELEVATION 才填会打断整批执行 -->
-          <div v-if="allowSudo" class="deploy-sudo deploy-sudo-bar">
+          <div v-if="allowSudo && !isContainer" class="deploy-sudo deploy-sudo-bar">
             <input
               v-model="deploySudo"
               class="input"
@@ -1289,7 +1278,7 @@ onBeforeUnmount(() => {
                 <p class="muted-sm">{{ s.summary }}</p>
                 <p v-if="s.error" class="muted-sm deploy-error">{{ s.error }}</p>
               </div>
-              <div v-if="s.state === 'NEED_ELEVATION' && allowSudo" class="deploy-sudo">
+              <div v-if="s.state === 'NEED_ELEVATION' && allowSudo && !isContainer" class="deploy-sudo">
                 <input
                   v-model="deploySudo"
                   class="input"
@@ -1355,7 +1344,7 @@ onBeforeUnmount(() => {
                 <p class="muted-sm">{{ s.summary }}</p>
                 <p v-if="s.error" class="muted-sm deploy-error">{{ s.error }}</p>
               </div>
-              <div v-if="s.state === 'NEED_ELEVATION' && allowSudo" class="deploy-sudo">
+              <div v-if="s.state === 'NEED_ELEVATION' && allowSudo && !isContainer" class="deploy-sudo">
                 <input
                   v-model="deploySudo"
                   class="input"
@@ -1388,7 +1377,7 @@ onBeforeUnmount(() => {
         </div>
 
         <p v-if="envError" class="muted-sm">
-          {{ t("后端不可用，无法读取环境信息。请确认 galworld-portal 服务正在运行。") }}</p>
+          {{ t("后端不可用，无法读取环境信息。请确认 moeshelf-portal 服务正在运行。") }}</p>
 
         <div v-if="environment.length" class="env-schemes">
           <button

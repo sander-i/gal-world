@@ -6,7 +6,7 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 G=sample-game
-D="$HOME/galworld/games/$G"
+D="$HOME/moeshelf/games/$G"
 
 cleanup() {
   for p in $(ps -eo pid,args | awk '/sample-game\.exe|winedbg/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done
@@ -24,13 +24,13 @@ probe() {
   cd "$D"
   ( export WINEPREFIX="$D/wineprefix"
     export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
-    export ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-$G.conf"
+    export ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-$G.conf"
     export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
     export LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 DISPLAY=:2
     "$@" wine sample-game.exe >/tmp/probe-$tag.log 2>&1 ) &
   sleep 30
   pst=$(head -1 /proc/asound/card0/pcm0p/sub0/status 2>/dev/null | sed 's/state: //')
-  timeout 2 parecord -d "gal_${G}.monitor" --file-format=wav --rate=48000 --channels=2 --format=s16le /tmp/p.wav 2>/dev/null
+  timeout 2 parecord -d "moeshelf_${G}.monitor" --file-format=wav --rate=48000 --channels=2 --format=s16le /tmp/p.wav 2>/dev/null
   pk=$(python3 - <<'PY'
 import wave,struct
 try:

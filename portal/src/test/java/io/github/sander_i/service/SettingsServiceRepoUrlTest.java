@@ -23,13 +23,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 项目仓库地址：默认值来自配置（GALWORLD_REPO_URL），设置里改过的值优先。
+ * 项目仓库地址：默认值来自配置（MOESHELF_REPO_URL），设置里改过的值优先。
  *
  * 与元件仓库地址同样的坑：页面把默认值原样保存一次就会把它固化成显式设置。
  */
 class SettingsServiceRepoUrlTest {
 
-    private static final String REPO = "https://example.com/owner/gal-world";
+    private static final String REPO = "https://example.com/owner/moeshelf";
 
     private SettingsService service(SettingRepository repo) {
         SettingsService s = new SettingsService(repo, e -> { }, i18n());
@@ -62,7 +62,7 @@ class SettingsServiceRepoUrlTest {
     @Test
     void 保存与默认值相同的地址等于清除该设置() {
         SettingRepository repo = mock(SettingRepository.class);
-        Setting stored = new Setting(SettingsService.KEY_REPO_URL, "https://old.example/gal-world");
+        Setting stored = new Setting(SettingsService.KEY_REPO_URL, "https://old.example/moeshelf");
         when(repo.findById(SettingsService.KEY_REPO_URL)).thenReturn(Optional.of(stored));
         when(repo.findAll()).thenReturn(List.of());
 

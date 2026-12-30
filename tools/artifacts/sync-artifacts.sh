@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 元件同步：抓上游 → 校验 → 上传 Nexus → 生成 manifest
+# MoeShelf 元件同步：抓上游 → 校验 → 上传 Nexus → 生成 manifest
 #
 # 用法:
 #   ./sync-artifacts.sh [--check] [--only <id>] [--dry-run]
@@ -13,7 +13,7 @@
 #
 # 凭据（按需，绝不落盘）:
 #   NEXUS_URL       默认 http://127.0.0.1:8081
-#   NEXUS_REPO      默认 galworld-artifacts
+#   NEXUS_REPO      默认 moeshelf-artifacts
 #   NEXUS_USER      上传需要写权限；不传则匿名读取
 #   NEXUS_PASS      同上。可用 `read -rs` 交互输入，或用 -p 参数（不建议）
 #
@@ -30,7 +30,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MANIFEST_YAML="${ARTIFACT_SPEC:-$REPO_ROOT/tools/artifacts/artifacts.yaml}"
 CACHE_DIR="${ARTIFACT_CACHE:-$REPO_ROOT/tools/artifacts/.cache}"
 NEXUS_URL="${NEXUS_URL:-http://127.0.0.1:8081}"
-NEXUS_REPO="${NEXUS_REPO:-galworld-artifacts}"
+NEXUS_REPO="${NEXUS_REPO:-moeshelf-artifacts}"
 NEXUS_USER="${NEXUS_USER:-}"
 NEXUS_PASS="${NEXUS_PASS:-}"
 MIRRORS=(

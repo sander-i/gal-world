@@ -54,7 +54,7 @@ public class GameDownloadController {
     public ResponseEntity<?> create(@PathVariable String id) {
         var game = requireGame(id);
         var st = sessions.status(id, game.getPort());
-        if (st.state() == SessionService.State.RUNNING) {
+        if (st.state() == SessionService.State.RUNNING || st.state() == SessionService.State.BUSY) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("code", "SESSION_RUNNING",
                             "message", I18n.t("游戏正在运行，请先关闭游戏再打包下载")));

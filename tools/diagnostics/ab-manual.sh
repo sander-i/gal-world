@@ -6,11 +6,11 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 G=sample-game
-D="$HOME/galworld/games/$G"
+D="$HOME/moeshelf/games/$G"
 
 echo "=== 彻底清理 ==="
-systemctl --user stop "galworld-game@$G.service" 2>/dev/null
-systemctl --user reset-failed "galworld-game@$G.service" 2>/dev/null
+systemctl --user stop "moeshelf-game@$G.service" 2>/dev/null
+systemctl --user reset-failed "moeshelf-game@$G.service" 2>/dev/null
 for p in $(ps -eo pid,args | awk '/sample-game\.exe|winedbg|venv\/bin\/selkies/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done
 WINEPREFIX="$D/wineprefix" wineserver -k 2>/dev/null
 for p in $(ps -eo pid,args | awk '/Xvfb :2 / && !/awk/ {print $1}'); do kill "$p" 2>/dev/null; done
@@ -19,7 +19,7 @@ rm -f /tmp/.X2-lock /tmp/.X11-unix/X2
 
 export WINEPREFIX="$D/wineprefix"
 export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
-export ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-$G.conf"
+export ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-$G.conf"
 export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
 export LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 DISPLAY=:2
 
@@ -35,7 +35,7 @@ for i in $(seq 1 20); do
   PID=$(pgrep -f "games/$G/.*\.exe" | head -1)
   [[ -n "${PID:-}" ]] && fd=$(ls -l /proc/$PID/fd 2>/dev/null | grep -c '/dev/snd') || fd="-"
   pst=$(head -1 /proc/asound/card0/pcm0p/sub0/status 2>/dev/null | sed 's/state: //')
-  timeout 1 parecord -d "gal_${G}.monitor" --file-format=wav --rate=48000 --channels=2 --format=s16le /tmp/s.wav 2>/dev/null
+  timeout 1 parecord -d "moeshelf_${G}.monitor" --file-format=wav --rate=48000 --channels=2 --format=s16le /tmp/s.wav 2>/dev/null
   pk=$(python3 - <<'PY'
 import wave,struct
 try:

@@ -27,10 +27,10 @@ public class ReleaseClient {
     public record Release(String tag, String name, String htmlUrl,
                           String publishedAt, String manifestUrl) {}
 
-    private static final String DEFAULT_API = "https://gitee.com/api/v5/repos";
-    private static final String DEFAULT_WEB_BASE = "https://gitee.com";
-    /** 上游仓库路径（owner/repo）。fork 或自建发布时用 GALWORLD_UPDATE_REPO 覆盖。 */
-    private static final String DEFAULT_REPO = "sander-o/gal-world";
+    private static final String DEFAULT_API = "https://api.github.com/repos";
+    private static final String DEFAULT_WEB_BASE = "https://github.com";
+    /** 上游仓库路径（owner/repo）。fork 或自建发布时用 MOESHELF_UPDATE_REPO 覆盖。 */
+    private static final String DEFAULT_REPO = "sander-i/moeshelf";
     private static final int MAX_JSON = 512 * 1024;
 
     private final HttpClient http = HttpClient.newBuilder()
@@ -48,18 +48,18 @@ public class ReleaseClient {
 
     @Autowired
     public ReleaseClient(ObjectMapper mapper,
-                         @Value("${galworld.update.api-base:" + DEFAULT_API + "}") String apiBase,
-                         @Value("${galworld.update.token:${galworld.update.gitee-token:}}") String token,
-                         @Value("${galworld.version:dev}") String version,
-                         @Value("${galworld.update.repo:" + DEFAULT_REPO + "}") String repo,
-                         @Value("${galworld.update.web-base:" + DEFAULT_WEB_BASE + "}") String webBase,
+                         @Value("${moeshelf.update.api-base:" + DEFAULT_API + "}") String apiBase,
+                         @Value("${moeshelf.update.token:${moeshelf.update.gitee-token:}}") String token,
+                         @Value("${moeshelf.version:dev}") String version,
+                         @Value("${moeshelf.update.repo:" + DEFAULT_REPO + "}") String repo,
+                         @Value("${moeshelf.update.web-base:" + DEFAULT_WEB_BASE + "}") String webBase,
                          SettingsService settings) {
         this.mapper = mapper;
         this.apiBase = apiBase.replaceAll("/+$", "");
         this.repoPath = "/" + repo.replaceAll("^/+|/+$", "");
         this.webBase = webBase.replaceAll("/+$", "");
         this.token = token == null ? "" : token.strip();
-        this.userAgent = "gal-world-portal/" + version;
+        this.userAgent = "moeshelf-portal/" + version;
         this.settings = settings;
     }
 
@@ -156,6 +156,35 @@ public class ReleaseClient {
     public Release byTag(String tag) throws IOException {
         return parseRelease(get(repoPath() + "/releases/tags/"
                 + java.net.URLEncoder.encode(tag, StandardCharsets.UTF_8)));
+    }
+
+    /** Resolve the actual asset URLs, including providers with opaque attachment paths. */
+    public record ModuleAssets(String manifest, String jar) {}
+
+    public ModuleAssets moduleAssets(String tag, String file) throws IOException {
+        JsonNode release = get(repoPath() + "/releases/tags/" + java.net.URLEncoder.encode(tag, StandardCharsets.UTF_8));
+        if (release == null || !tag.equals(release.path("tag_name").asText())) return null;
+        String manifest = "", jar = "";
+        for (var asset : release.path("assets")) {
+            String name = asset.path("name").asText();
+            String url = asset.path("browser_download_url").asText();
+            if (name.equals(file)) jar = url;
+            if (name.equals("release-manifest.json")) manifest = url;
+        }
+        return manifest.isBlank() || jar.isBlank() ? null : new ModuleAssets(assetText(manifest, MAX_JSON), jar);
+    }
+
+    public void authorizeAsset(HttpRequest.Builder request, URI uri) {
+        URI api = URI.create(apiBase());
+        URI web = URI.create(webBase());
+        if (!token.isEmpty() && (sameOrigin(api, uri) || sameOrigin(web, uri))) {
+            request.header("Authorization", "token " + token);
+        }
+    }
+
+    private boolean sameOrigin(URI origin, URI uri) {
+        return origin.getScheme().equalsIgnoreCase(uri.getScheme())
+                && origin.getAuthority().equalsIgnoreCase(uri.getAuthority());
     }
 
     public String assetText(String url, int maxBytes) throws IOException {

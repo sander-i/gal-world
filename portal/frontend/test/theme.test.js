@@ -43,5 +43,5 @@ test('parseStoredTheme 接受合法 JSON 并拒绝坏数据', () => {
   const ok = parseStoredTheme(JSON.stringify(
     { id: 'custom-1', name: 'n', base: 'dark', vars: { '--bg': '#000' } }))
   assert.equal(ok.id, 'custom-1')
-  assert.equal(THEME_STORAGE_KEY, 'galworld.theme')
+  assert.equal(THEME_STORAGE_KEY, 'moeshelf.theme')
 })

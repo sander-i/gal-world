@@ -6,7 +6,7 @@
 /**
  * 项目仓库的「发布页」与「版本 tag 页」链接。
  *
- * 仓库地址是可配置的（设置 → 关于的 repoUrl，默认取 GALWORLD_REPO_URL），
+ * 仓库地址是可配置的（设置 → 关于的 repoUrl，默认取 MOESHELF_REPO_URL），
  * 不同托管平台的路径规则不一样，不能写死某一家：
  *
  *   GitHub / Gitee / Gitea / Codeberg   {base}/releases   {base}/releases/tag/v1.2.3

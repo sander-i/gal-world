@@ -1,4 +1,4 @@
-# Gal World 优化需求方案
+# MoeShelf 优化需求方案
 
 > 状态：**已确认，开始实施**
 > 编写日期：2026-11-02
@@ -180,10 +180,10 @@ games/<id>.meta/media/cg-high-2.mp4
 **服务器路径展示**（只读，便于运维定位文件）：
 
 ```
-游戏实体    ~/galworld/games/sample-game/sample-game.exe
-封面        ~/galworld/games/sample-game.meta/media/cover-1.png
-图标        ~/galworld/games/sample-game.meta/media/icon.png
-宣传 CG     ~/galworld/games/sample-game.meta/media/cg-high-1.mp4
+游戏实体    ~/moeshelf/games/sample-game/sample-game.exe
+封面        ~/moeshelf/games/sample-game.meta/media/cover-1.png
+图标        ~/moeshelf/games/sample-game.meta/media/icon.png
+宣传 CG     ~/moeshelf/games/sample-game.meta/media/cg-high-1.mp4
 ```
 
 **API**：

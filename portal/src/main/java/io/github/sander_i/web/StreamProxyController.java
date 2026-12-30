@@ -8,9 +8,11 @@ package io.github.sander_i.web;
 import io.github.sander_i.i18n.I18n;
 import io.github.sander_i.config.PathConfig;
 import io.github.sander_i.repo.GameRepository;
+import io.github.sander_i.service.ViewLeaseService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,6 +42,10 @@ import java.util.Locale;
  *  - 非门户路径 / 非法 gameId 直接 404，不透露端口存在。
  *
  * 注意：本类只转发 HTTP。WebSocket 由 {@link StreamWsBridge} 处理。
+ *
+ * 观看租约：只有持有 {@code moeshelf_view} Cookie 的设备能取串流，否则直接
+ * 打开 /stream/&lt;id&gt;/ 就能绕过游玩页的限制。校验可用
+ * {@code moeshelf.view.lease.enforce=false} 关闭，退回「只靠游玩页拦」的旧行为。
  */
 @RestController
 @RequestMapping("/stream")
@@ -51,10 +57,26 @@ public class StreamProxyController {
     private final GameRepository games;
     private final PathConfig paths;
     private final HttpClient http;
+    /** null = 不校验租约（测试与关闭开关时） */
+    private final ViewLeaseService leases;
+    private final boolean enforceLease;
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.github.sander_i.auth.AuthGate auth;
 
+    /** 测试与关闭开关时用：不校验租约，行为与引入租约之前一致 */
     public StreamProxyController(GameRepository games, PathConfig paths) {
+        this(games, paths, null, false);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public StreamProxyController(GameRepository games, PathConfig paths,
+                                 ViewLeaseService leases,
+                                 @Value("${moeshelf.view.lease.enforce:true}") boolean enforceLease) {
         this.games = games;
         this.paths = paths;
+        this.leases = leases;
+        // 开关只在校验器存在时才有意义；没有租约服务的构造（旧测试）永远放行
+        this.enforceLease = leases != null && enforceLease;
         // Selkies 的自签证书 SAN 是部署时配置的域名/服务器地址，不含 127.0.0.1。
         // HttpClient 默认会做主机名校验，必须显式关掉——目标地址由服务端写死为
         // 127.0.0.1，客户端无法指定任意主机，关掉不引入额外风险。
@@ -106,6 +128,15 @@ public class StreamProxyController {
     @GetMapping("/{gameId}/**")
     public ResponseEntity<byte[]> proxy(@PathVariable String gameId,
                                         HttpServletRequest req) throws IOException {
+        if (auth != null) {
+            int status = auth.streamStatus(req.getHeader("Cookie"), gameId);
+            if (status != 200) return ResponseEntity.status(status).build();
+        }
+        if (!leaseOk(gameId, req)) {
+            // 明确 403 而不是 404：这里的 404 表示「没有这个游戏 / 没在跑」，
+            // 把租约失败混进去会让前端误判会话状态、一直重连。
+            return ResponseEntity.status(403).build();
+        }
         int port = resolvePort(gameId);
         if (port <= 0) {
             // 不区分「游戏不存在」与「没启动」，避免探测哪些 id 有效
@@ -143,6 +174,25 @@ public class StreamProxyController {
             log.warn("串流代理失败 {}: {}", gameId, e.toString());
             return ResponseEntity.status(502).build();
         }
+    }
+
+    /**
+     * 校验观看租约 Cookie。
+     *
+     * 关闭开关或没有租约服务时一律放行——这是回滚路径：代理与 WebSocket 是
+     * 核心链路，出问题时运维只需改配置，不用换 jar。
+     */
+    private boolean leaseOk(String gameId, HttpServletRequest req) {
+        if (!enforceLease || leases == null) {
+            return true;
+        }
+        String token = ViewLeaseService.tokenFromCookieHeader(req.getHeader("Cookie"));
+        if (leases.valid(gameId, token)) {
+            return true;
+        }
+        // 不记 token 本身，只记有没有带，够定位问题又不会把凭据写进日志
+        log.debug("串流租约校验失败 gameId={} cookie={}", gameId, token == null ? "无" : "有但不匹配");
+        return false;
     }
 
     /** 只转发少量与内容协商相关的请求头，其余（Cookie/Authorization）不带给上游 */

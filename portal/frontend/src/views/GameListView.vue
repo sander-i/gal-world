@@ -19,10 +19,12 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { useGameLaunch } from '../use-game-launch'
 import { companyEnabled, localizationEnabled, loadSettings } from '../feature-flags'
 import { rankFilterItems } from '../filter-chips'
+import { isPhoneLayout } from '../mobile.js'
+import { migrateStorage, storageKey } from '../legacy-storage.js'
 
 const router = useRouter()
 const route = useRoute()
-const DENSITY_KEY = 'galworld.density'
+const DENSITY_KEY = 'moeshelf.density'
 const PAGE_SIZE = 40
 
 const games = ref([])
@@ -53,7 +55,16 @@ const query = ref(initial.q)
 /** 公司 / 汉化组行内是否展开全部项 */
 const companiesOpen = ref(false)
 const localizationsOpen = ref(false)
-const density = ref(initial.density || localStorage.getItem(DENSITY_KEY) || 'cozy')
+const density = ref(initial.density || migrateStorage(DENSITY_KEY, 'galworld.density') || 'cozy')
+
+/**
+ * 实际生效的密度。
+ *
+ * 移动端固定紧凑档：窄屏只有两列，cozy 与 list 要么太挤要么卡片结构不成立。
+ * 不直接改 density 状态——那会经 watch 写回 URL 和 localStorage，
+ * 等于把「手机上看过」变成用户桌面端的选择，桌面行为就不再是不变的了。
+ */
+const effectiveDensity = computed(() => (isPhoneLayout.value ? 'compact' : density.value))
 const rotationEnabled = ref(true)
 
 /**
@@ -116,9 +127,14 @@ const hasFilter = computed(() =>
   !!activeTag.value || activeCompany.value != null || activeLocalization.value != null
   || !!query.value.trim())
 
-/** 筛选条件区是否收起：收起后把纵向空间让给游戏网格 */
-const filtersCollapsed = ref(false)
-
+/**
+ * 筛选条件区是否收起：收起后把纵向空间让给游戏网格。
+ *
+ * 移动端默认收起：展开态占三行 chip，两列网格第一屏几乎看不到卡片。
+ * 只取挂载时的手机形态作为初始值——之后用户手动展开/收起由自己决定，
+ * 不再被断点变化强行改回（横竖屏切换时收起用户刚展开的筛选很突兀）。
+ */
+const filtersCollapsed = ref(isPhoneLayout.value)
 /** 收起状态下展示当前生效的条件，避免用户忘记筛选还开着 */
 const activeFilterSummary = computed(() => {
   const parts = []
@@ -143,7 +159,7 @@ const activeFilterCount = computed(() => {
 
 function setDensity(id) {
   density.value = id
-  localStorage.setItem(DENSITY_KEY, id)
+  localStorage.setItem(storageKey(DENSITY_KEY), id)
 }
 
 /**
@@ -432,105 +448,111 @@ function hostOf(url) {
         <div v-show="!filtersCollapsed" ref="filterRowsEl" class="filter-rows page-skeleton">
           <div v-if="companyEnabled" class="filter-row">
             <span class="filter-label">{{ t("公司") }}</span>
-            <template v-if="metaLoading">
-              <SkeletonBlock
-                v-for="i in 6"
-                :key="i"
-                class="sk-chip"
-                :height="26"
-                :width="72"
-                :radius="999"
-              />
-            </template>
-            <template v-else>
-              <button
-                class="tag-chip company"
-                :class="{ active: activeCompany == null }"
-                @click="activeCompany = null"
-              >{{ t("全部") }}</button>
-              <button
-                v-for="c in visibleCompanies"
-                :key="c.id"
-                class="tag-chip company"
-                :class="{ active: activeCompany === c.id }"
-                :title="c.website || c.name"
-                @click="activeCompany = activeCompany === c.id ? null : c.id"
-              >
-                {{ c.name }}<span v-if="c.website" class="chip-site">{{ hostOf(c.website) }}</span>
-                <span class="chip-count">{{ c.count }}</span>
-              </button>
-              <button
-                v-if="hasMoreCompanies"
-                class="tag-chip more"
-                @click="companiesOpen = !companiesOpen"
-              >{{ companiesOpen ? t('收起 ▴') : t("更多 {0} ▾", companyChips.length - CHIP_LIMIT) }}</button>
-              <span v-if="!companies.length" class="filter-hint">
-                {{ t("还没有公司，可在「公司维护」里添加") }}</span>
-            </template>
+            <div class="filter-chips">
+              <template v-if="metaLoading">
+                <SkeletonBlock
+                  v-for="i in 6"
+                  :key="i"
+                  class="sk-chip"
+                  :height="26"
+                  :width="72"
+                  :radius="999"
+                />
+              </template>
+              <template v-else>
+                <button
+                  class="tag-chip company"
+                  :class="{ active: activeCompany == null }"
+                  @click="activeCompany = null"
+                >{{ t("全部") }}</button>
+                <button
+                  v-for="c in visibleCompanies"
+                  :key="c.id"
+                  class="tag-chip company"
+                  :class="{ active: activeCompany === c.id }"
+                  :title="c.website || c.name"
+                  @click="activeCompany = activeCompany === c.id ? null : c.id"
+                >
+                  {{ c.name }}<span v-if="c.website" class="chip-site">{{ hostOf(c.website) }}</span>
+                  <span class="chip-count">{{ c.count }}</span>
+                </button>
+                <button
+                  v-if="hasMoreCompanies"
+                  class="tag-chip more"
+                  @click="companiesOpen = !companiesOpen"
+                >{{ companiesOpen ? t('收起 ▴') : t("更多 {0} ▾", companyChips.length - CHIP_LIMIT) }}</button>
+                <span v-if="!companies.length" class="filter-hint">
+                  {{ t("还没有公司，可在「公司维护」里添加") }}</span>
+              </template>
+            </div>
           </div>
 
           <div v-if="localizationEnabled" class="filter-row">
             <span class="filter-label">{{ t("汉化组") }}</span>
-            <template v-if="metaLoading">
-              <SkeletonBlock
-                v-for="i in 6"
-                :key="i"
-                class="sk-chip"
-                :height="26"
-                :width="72"
-                :radius="999"
-              />
-            </template>
-            <template v-else>
-              <button
-                class="tag-chip company"
-                :class="{ active: activeLocalization == null }"
-                @click="activeLocalization = null"
-              >{{ t("全部") }}</button>
-              <button
-                v-for="g in visibleLocalizations"
-                :key="g.id"
-                class="tag-chip company"
-                :class="{ active: activeLocalization === g.id }"
-                :title="g.website || g.description || g.name"
-                @click="activeLocalization = activeLocalization === g.id ? null : g.id"
-              >
-                {{ g.name }}<span v-if="g.alias" class="chip-site">{{ g.alias }}</span>
-                <span class="chip-count">{{ g.count }}</span>
-              </button>
-              <button
-                v-if="hasMoreLocalizations"
-                class="tag-chip more"
-                @click="localizationsOpen = !localizationsOpen"
-              >{{ localizationsOpen ? t('收起 ▴') : t("更多 {0} ▾", localizationChips.length - CHIP_LIMIT) }}</button>
-              <span v-if="!localizations.length" class="filter-hint">
-                {{ t("还没有汉化组，可在「汉化组维护」里添加") }}</span>
-            </template>
+            <div class="filter-chips">
+              <template v-if="metaLoading">
+                <SkeletonBlock
+                  v-for="i in 6"
+                  :key="i"
+                  class="sk-chip"
+                  :height="26"
+                  :width="72"
+                  :radius="999"
+                />
+              </template>
+              <template v-else>
+                <button
+                  class="tag-chip company"
+                  :class="{ active: activeLocalization == null }"
+                  @click="activeLocalization = null"
+                >{{ t("全部") }}</button>
+                <button
+                  v-for="g in visibleLocalizations"
+                  :key="g.id"
+                  class="tag-chip company"
+                  :class="{ active: activeLocalization === g.id }"
+                  :title="g.website || g.description || g.name"
+                  @click="activeLocalization = activeLocalization === g.id ? null : g.id"
+                >
+                  {{ g.name }}<span v-if="g.alias" class="chip-site">{{ g.alias }}</span>
+                  <span class="chip-count">{{ g.count }}</span>
+                </button>
+                <button
+                  v-if="hasMoreLocalizations"
+                  class="tag-chip more"
+                  @click="localizationsOpen = !localizationsOpen"
+                >{{ localizationsOpen ? t('收起 ▴') : t("更多 {0} ▾", localizationChips.length - CHIP_LIMIT) }}</button>
+                <span v-if="!localizations.length" class="filter-hint">
+                  {{ t("还没有汉化组，可在「汉化组维护」里添加") }}</span>
+              </template>
+            </div>
           </div>
 
           <div class="filter-row">
             <span class="filter-label">{{ t("标签") }}</span>
-            <template v-if="metaLoading">
-              <SkeletonBlock
-                v-for="i in 6"
-                :key="i"
-                class="sk-chip"
-                :height="26"
-                :width="72"
-                :radius="999"
-              />
-            </template>
-            <template v-else>
-              <button class="tag-chip" :class="{ active: !activeTag }" @click="activeTag = ''">{{ t("全部") }}</button>
-              <button
-                v-for="tag in tagChips"
-                :key="tag.id"
-                class="tag-chip"
-                :class="{ active: activeTag === tag.name }"
-                @click="activeTag = activeTag === tag.name ? '' : tag.name"
-              >{{ tag.name }}</button>
-              <span v-if="!tags.length" class="filter-hint">{{ t("还没有标签") }}</span>
-            </template>
+            <div class="filter-chips">
+              <template v-if="metaLoading">
+                <SkeletonBlock
+                  v-for="i in 6"
+                  :key="i"
+                  class="sk-chip"
+                  :height="26"
+                  :width="72"
+                  :radius="999"
+                />
+              </template>
+              <template v-else>
+                <button class="tag-chip" :class="{ active: !activeTag }" @click="activeTag = ''">{{ t("全部") }}</button>
+                <button
+                  v-for="tag in tagChips"
+                  :key="tag.id"
+                  class="tag-chip"
+                  :class="{ active: activeTag === tag.name }"
+                  @click="activeTag = activeTag === tag.name ? '' : tag.name"
+                >{{ tag.name }}</button>
+                <span v-if="!tags.length" class="filter-hint">{{ t("还没有标签") }}</span>
+              </template>
+            </div>
           </div>
         </div>
       </div>
@@ -539,7 +561,8 @@ function hostOf(url) {
         <h2>{{ t("全部游戏") }}</h2>
         <span class="muted-sm">{{ t("共 {0} 款 · 已显示 {1}", total, games.length) }}</span>
         <div class="spacer" />
-        <div class="seg density-seg">
+        <!-- 密度切换只在桌面出现：移动端固定紧凑档（见 effectiveDensity） -->
+        <div v-if="!isPhoneLayout" class="seg density-seg">
           <button
             v-for="d in densities"
             :key="d.id"
@@ -552,12 +575,12 @@ function hostOf(url) {
 
     <div v-if="error" class="empty">{{ t("加载失败：{0}", error) }}</div>
     <div v-else-if="!loading && !games.length" class="empty">
-      {{ hasFilter ? t('没有符合筛选条件的游戏。') : t('游戏库为空。用 galworld add 注册游戏后刷新。') }}
+      {{ hasFilter ? t('没有符合筛选条件的游戏。') : t('游戏库为空。用 moeshelf add 注册游戏后刷新。') }}
     </div>
     <template v-else>
       <!-- 首屏骨架：只铺 12 张覆盖首屏，不追求与整页 40 张等高；
            逐卡尺寸与真实卡片对齐，所以单卡不跳 -->
-      <div v-if="firstLoading" ref="listSkeletonEl" class="grid list-grid page-skeleton" :data-density="density">
+      <div v-if="firstLoading" ref="listSkeletonEl" class="grid list-grid page-skeleton" :data-density="effectiveDensity">
         <article v-for="i in 12" :key="i" class="card sk-card">
           <div class="cover"><SkeletonBlock class="sk-cover" height="100%" :radius="0" /></div>
           <div class="card-body">
@@ -567,7 +590,7 @@ function hostOf(url) {
           </div>
         </article>
       </div>
-      <div v-else class="grid list-grid" :data-density="density">
+      <div v-else class="grid list-grid" :data-density="effectiveDensity">
         <article
           v-for="g in games"
           :key="g.id"
@@ -600,5 +623,125 @@ function hostOf(url) {
 /* 筛选栏骨架 chip：与 .tag-chip 同尺寸；flex:none 保证不被行内压缩 */
 .sk-chip {
   flex: none;
+}
+
+/*
+ * chip 分组容器。
+ *
+ * 桌面端必须与拆分前完全一致：原来是 .filter-row 直接排 label + chip，
+ * 现在多包一层，用 display: contents 让它在布局上「不存在」，
+ * chip 仍然直接参与 .filter-row 的 flex 排布（含换行与 --filter-label-w 对齐）。
+ * 移动端再把这一层变成可横向滚动的单行（见下方 @media）。
+ */
+.filter-chips { display: contents; }
+
+@media (max-width: 700px) {
+  /* 搜索框全宽：独占一行（flex-basis:100% + order），两个按钮留在上一行 */
+  .search {
+    flex: 1 1 100%;
+    width: auto;
+    min-width: 0;
+    order: 2;
+    /* 与顶栏 ghost-btn 的 40px 对齐（全局基座已抬 .topbar .ghost-btn） */
+    height: var(--ctl-h-lg);
+  }
+
+  /*
+   * 触控目标：筛选 chip 与收起按钮基础高度是 --ctl-h-sm（28px），
+   * 不在 .btn 体系内，全局基座管不到。拇指点按 28px 容易擦到相邻项。
+   */
+  .tag-chip,
+  .filter-collapse { height: var(--ctl-h-lg); }
+  .filter-collapsed-bar { min-height: var(--ctl-h-lg); }
+
+  /* 筛选行改为纵向：标签一行、chip 一行 */
+  .filter-panel .filter-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  /*
+   * chip 单行横向滚动。
+   *
+   * 用 overflow-x: auto 而不是换行：三组 chip 换行会把筛选区撑到半屏以上，
+   * 手机上收起筛选正是为了把空间让给卡片。flex-wrap: nowrap 保证所有 chip
+   * 排在一行，超出部分靠横向滚动查看。
+   * -webkit-overflow-scrolling 是 iOS 的惯性滚动开关（Android 默认就有）。
+   * padding-bottom 给滚动条/惯性回弹留位置，避免最后一行贴边。
+   */
+  .filter-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+    /*
+     * 关键：flex item 的默认 min-width:auto 会让 nowrap 的内容宽度顶开整行，
+     * 页面跟着横向溢出（真机实测 scrollWidth 681 > 视口 360）。
+     * min-width:0 + width:100% 把宽度锁在容器内，超出部分交给 overflow-x 滚动。
+     */
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  /* 上游容器同样要能收缩，否则 min-width:0 只在一层生效 */
+  .filter-rows,
+  .filter-panel .filter-row { min-width: 0; }
+
+  /* chip 不压缩：默认 flex-shrink 会把长名字挤成省略号，横向滚动就没意义了 */
+  .filter-chips > * { flex: none; }
+
+  /* 收起按钮在窄屏没有「首行 chip」需要让位，取消桌面端的 84px 右内边距 */
+  .filter-panel:not(.is-collapsed) .filter-rows > .filter-row:first-child {
+    padding-right: 0;
+  }
+
+  /*
+   * 吸顶只保留顶栏（MOBILE-PLAN §6.4）。
+   *
+   * 桌面端整个 .list-fixed（顶栏 + 筛选 + 计数行）吸顶并自带 max-height 内部滚动，
+   * 手机上这会把可视高度吃掉一大半，且「页内再滚动」与页面滚动叠加后手感很差。
+   *
+   * 这里用 display: contents 把 .list-fixed 从布局里摘掉，让顶栏、筛选、计数行
+   * 直接成为 .shell 的子节点。不能只写 position: static：sticky 元素的约束矩形是
+   * 它的包含块，若顶栏仍以 .list-fixed 为父，滚过这段容器后吸顶就失效了。
+   */
+  .list-fixed {
+    display: contents;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    /* 实底挡住下方滚过的卡片；与 .list-fixed 桌面端同一取色 */
+    background: var(--bg);
+    margin-bottom: 14px;
+    /*
+     * 顶栏盒子只覆盖 .shell 的内容宽度（两侧各 --shell-pad-x 内边距），卡片滚过时
+     * 会从这两条缝里露出来。负外边距把背景横向铺到视口边缘，再用等量内边距
+     * 把内容推回原位。变量由 styles.css 的移动端基座定义，改基座时自动跟随。
+     */
+    margin-inline: calc(var(--shell-pad-x) * -1);
+    padding-inline: var(--shell-pad-x);
+    /*
+     * 允许折行：搜索框独占一行（见 .search 的 flex-basis:100% + order），
+     * 第一行留给返回 / 设置两个按钮。.spacer 保留 flex:1，把设置推到行尾。
+     */
+    flex-wrap: wrap;
+  }
+
+  /* 两列网格：minmax(150px, 1fr) 在 375px 视口下刚好两列不溢出 */
+  .list-grid {
+    grid-template-columns: repeat(2, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  /* 计数行在窄屏允许折行，标题与「共 N 款」不再互相挤压 */
+  .section-head { flex-wrap: wrap; row-gap: 4px; }
 }
 </style>

@@ -55,19 +55,19 @@ public class ArtifactDownloader {
     /** 设置页里可配的仓库地址与镜像；为空时回退到 application.yml 的值 */
     private final io.github.sander_i.service.SettingsService settings;
 
-    @Value("${galworld.artifacts.nexus-base:}")
+    @Value("${moeshelf.artifacts.nexus-base:}")
     private String nexusBase;
 
-    @Value("${galworld.artifacts.username:}")
+    @Value("${moeshelf.artifacts.username:}")
     private String username;
 
-    @Value("${galworld.artifacts.password:}")
+    @Value("${moeshelf.artifacts.password:}")
     private String password;
 
-    @Value("${galworld.artifacts.timeout:30s}")
+    @Value("${moeshelf.artifacts.timeout:30s}")
     private Duration timeout;
 
-    @Value("${galworld.artifacts.mirrors:}")
+    @Value("${moeshelf.artifacts.mirrors:}")
     private List<String> mirrors;
 
     public ArtifactDownloader(PathConfig paths, ObjectMapper mapper,
@@ -135,6 +135,35 @@ public class ArtifactDownloader {
         throw new ArtifactUnavailableException(
                 I18n.t("元件 {0} 所有源均失败:\n  {1}",
                         artifactId, String.join("\n  ", failures)));
+    }
+
+    /** 发布资产的哈希来自对应版本的 Release。镜像和发布源不能收到 Nexus 凭据。 */
+    public void fetchRelease(String url, String file, String sha256, Path target,
+                             io.github.sander_i.update.ReleaseClient releases, Consumer<String> progress)
+            throws IOException, InterruptedException {
+        var sources = new ArrayList<String>();
+        sources.add(url);
+        var nexus = effectiveNexusBase();
+        if (!nexus.isBlank()) sources.add(stripTrailingSlash(nexus) + "/" + file);
+        for (String mirror : effectiveMirrors()) {
+            if (!mirror.isBlank()) sources.add(stripTrailingSlash(mirror) + "/" + url);
+        }
+        for (int i = 0; i < sources.size(); i++) {
+            progress.accept(I18n.t("正在尝试下载源 {0}", i + 1));
+            try {
+                URI uri = URI.create(sources.get(i));
+                var request = HttpRequest.newBuilder(uri).timeout(Duration.ofMinutes(5));
+                if (i == 0) releases.authorizeAsset(request, uri);
+                else if (i == 1 && !nexus.isBlank()) authorized(request);
+                var response = http.send(request.GET().build(), HttpResponse.BodyHandlers.ofFile(target));
+                if (response.statusCode() == 200 && sha256Matches(target, sha256)) return;
+                progress.accept(I18n.t("模块下载或 SHA256 校验失败"));
+            } catch (IOException | IllegalArgumentException e) {
+                progress.accept(I18n.t("模块下载或 SHA256 校验失败"));
+            }
+            Files.deleteIfExists(target);
+        }
+        throw new IOException(I18n.t("模块下载或 SHA256 校验失败"));
     }
 
     // ---- manifest ----
@@ -275,11 +304,11 @@ public class ArtifactDownloader {
                             .getBytes(StandardCharsets.UTF_8));
             b.header("Authorization", "Basic " + token);
         }
-        b.header("User-Agent", "gal-world-portal/artifact-downloader");
+        b.header("User-Agent", "moeshelf-portal/artifact-downloader");
         return b;
     }
 
-    private boolean sha256Matches(Path file, String expected) {
+    public static boolean sha256Matches(Path file, String expected) {
         if (expected == null || expected.isBlank()) {
             // manifest 没给哈希：不当作通过，也不当作失败——记日志后拒绝使用
             log.warn("manifest 缺少 sha256，拒绝使用 {}", file);

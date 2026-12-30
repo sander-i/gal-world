@@ -12,25 +12,25 @@
   </parent>
 
   <groupId>io.github.sander_i</groupId>
-  <artifactId>gal-world-portal</artifactId>
+  <artifactId>moeshelf-portal</artifactId>
   <!-- 版本号唯一来源：升级只改这一行。
        application.yml 用 @project.version@ 注入，构建脚本与 README 不再硬编码。 -->
   <version>0.1.0</version>
-  <name>gal-world-portal</name>
-  <description>Gal World 门户：游戏库、会话管理、元数据</description>
-  <url>https://gitee.com/sander-o/gal-world</url>
+  <name>moeshelf-portal</name>
+  <description>MoeShelf 门户：游戏库、会话管理、元数据</description>
+  <url>https://github.com/sander-i/moeshelf</url>
 
   <scm>
-    <connection>scm:git:https://gitee.com/sander-o/gal-world.git</connection>
-    <developerConnection>scm:git:https://gitee.com/sander-o/gal-world.git</developerConnection>
-    <url>https://gitee.com/sander-o/gal-world</url>
+    <connection>scm:git:https://github.com/sander-i/moeshelf.git</connection>
+    <developerConnection>scm:git:https://github.com/sander-i/moeshelf.git</developerConnection>
+    <url>https://github.com/sander-i/moeshelf</url>
   </scm>
 
   <developers>
     <developer>
       <id>sander</id>
       <name>sander</name>
-      <url>https://gitee.com/sander-o</url>
+      <url>https://github.com/sander-i</url>
     </developer>
   </developers>
 

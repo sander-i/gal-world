@@ -52,13 +52,13 @@ public class DeployCommands {
                     // 会话状态永远 UNKNOWN、启动进度条卡 55%（详见 docs/JDK-DRIFT.md）。
                     // 独立文件不覆盖发行版 50/52 配置；手工升级不受影响。
                     "printf '%s\\n'"
-                            + " '// Gal World: 禁止自动升级 JDK（docs/JDK-DRIFT.md）'"
+                            + " '// MoeShelf: 禁止自动升级 JDK（docs/JDK-DRIFT.md）'"
                             + " 'Unattended-Upgrade::Package-Blacklist {'"
                             + " '    \"openjdk-21-jre-headless$\";'"
                             + " '    \"openjdk-21-jre$\";'"
                             + " '};'"
-                            + " > /etc/apt/apt.conf.d/51galworld-jdk-autoupgrade",
-                    "chmod 644 /etc/apt/apt.conf.d/51galworld-jdk-autoupgrade"
+                            + " > /etc/apt/apt.conf.d/51moeshelf-jdk-autoupgrade",
+                    "chmod 644 /etc/apt/apt.conf.d/51moeshelf-jdk-autoupgrade"
             )),
             Map.entry("enable-snd-aloop", List.of(
                     "echo snd-aloop > /etc/modules-load.d/snd-aloop.conf",
@@ -106,8 +106,8 @@ public class DeployCommands {
             Map.entry("install-pulse-scripts", List.of(
                     "chmod +x \"${root}/bin/pulse-daemon.sh\" \"${root}/bin/pulse-setup.sh\" \"${root}/bin/selfcheck.sh\"",
                     "systemctl --user daemon-reload",
-                    "systemctl --user enable galworld-pulse.service",
-                    "systemctl --user start galworld-pulse.service || true"
+                    "systemctl --user enable moeshelf-pulse.service",
+                    "systemctl --user start moeshelf-pulse.service || true"
             )),
             Map.entry("install-game-units", List.of(
                     "chmod +x \"${root}/bin/run-game.sh\" \"${root}/bin/stop-game.sh\"",
@@ -116,21 +116,21 @@ public class DeployCommands {
             // 只安装并启用单元，不重启门户自身（避免部署过程中把自己杀掉）
             Map.entry("install-portal-unit", List.of(
                     "systemctl --user daemon-reload",
-                    "systemctl --user enable galworld-portal.service"
+                    "systemctl --user enable moeshelf-portal.service"
             )),
             Map.entry("install-portal-scripts", List.of(
                     "chmod +x \"${root}/bin/updater.sh\" \"${root}/bin/backup.sh\""
-                            + " \"${root}/bin/galworld\" \"${root}/bin/gen-stream-cert.sh\""
+                            + " \"${root}/bin/moeshelf\" \"${root}/bin/gen-stream-cert.sh\""
             )),
             Map.entry("run-selfcheck", List.of("bash \"${root}/bin/selfcheck.sh\"")),
             Map.entry("uninstall-linux", List.of(
-                    "systemctl --user stop 'galworld-pulse.service' 'galworld-game@*.service' 2>/dev/null || true",
-                    "systemctl --user disable galworld-pulse.service galworld-game@.service 2>/dev/null || true",
+                    "systemctl --user stop 'moeshelf-pulse.service' 'moeshelf-game@*.service' 2>/dev/null || true",
+                    "systemctl --user disable moeshelf-pulse.service moeshelf-game@.service 2>/dev/null || true",
                     "systemctl --user reset-failed 2>/dev/null || true",
                     "rm -f \"${root}\"/data/session-intent/*.started",
                     "pkill -f '[r]un-game.sh' || true",
-                    "rm -f \"$HOME/.config/systemd/user/galworld-pulse.service\"",
-                    "rm -f \"$HOME/.config/systemd/user/galworld-game@.service\"",
+                    "rm -f \"$HOME/.config/systemd/user/moeshelf-pulse.service\"",
+                    "rm -f \"$HOME/.config/systemd/user/moeshelf-game@.service\"",
                     "rm -f \"$HOME/.config/pulse/default.pa\" \"$HOME/.config/pulse/daemon.conf\"",
                     "systemctl --user daemon-reload 2>/dev/null || true",
                     "rm -f \"${root}/bin/pulse-daemon.sh\" \"${root}/bin/pulse-setup.sh\"",
@@ -151,14 +151,82 @@ public class DeployCommands {
                     "gpasswd -d '${user}' audio 2>/dev/null || true"
             )),
             // 彻底卸载：只留门户能跑的部分（JDK、jar、data、linger）。
-            // 这里的行只用于页面预览，真正执行的是 galworld-sudo uninstall-packages。
+            // 这里的行只用于页面预览，真正执行的是 moeshelf-sudo uninstall-packages。
             Map.entry("uninstall-linux-packages", List.of(
-                    "rm -f /etc/apt/apt.conf.d/51galworld-jdk-autoupgrade",
+                    "rm -f /etc/apt/apt.conf.d/51moeshelf-jdk-autoupgrade",
                     "apt-get purge -y x11-utils xvfb xdotool pulseaudio pulseaudio-utils"
                             + " python3-venv fonts-wqy-microhei",
                     "apt-get purge -y --allow-remove-essential $(dpkg -l | awk '/^ii .*:i386/ {print $2}')",
                     "dpkg --remove-architecture i386",
                     "apt-get autoremove -y"
+            )),
+            // ---- 容器模式：无 sudo、无 systemd、无 modprobe ----
+            Map.entry("preflight-container", List.of(
+                    "grep -E '^(PRETTY_NAME|ID)=' /etc/os-release 2>/dev/null || true",
+                    "id",
+                    "df -h --output=avail / | tail -1",
+                    "command -v apt-get >/dev/null && echo apt-get: 可用"
+                            + " || echo 'apt-get: 缺失（容器需 Debian/Ubuntu 基础镜像）'",
+                    "command -v python3 >/dev/null && python3 -V || echo python3: 缺失",
+                    "test -d /dev/snd && echo '/dev/snd: 已挂载' || echo 'WARN: /dev/snd 未挂载'",
+                    "grep -q '\\[loopback' /proc/asound/cards 2>/dev/null && echo 'snd-aloop: 已加载'"
+                            + " || echo 'WARN: snd-aloop 未加载（宿主机需 modprobe snd-aloop）'"
+            )),
+            Map.entry("container-install-scripts", List.of(
+                    "chmod +x \"${root}/bin/pulse-daemon.sh\" \"${root}/bin/pulse-setup.sh\""
+                            + " \"${root}/bin/selfcheck.sh\" \"${root}/bin/run-game.sh\""
+                            + " \"${root}/bin/stop-game.sh\" \"${root}/bin/wine-fonts.sh\""
+                            + " \"${root}/bin/game-assets.sh\" \"${root}/bin/build-wow64-wine.sh\""
+                            + " \"${root}/bin/updater.sh\" \"${root}/bin/backup.sh\""
+                            + " \"${root}/bin/moeshelf\" \"${root}/bin/gen-stream-cert.sh\""
+            )),
+            Map.entry("container-start-pulse", List.of(
+                    "mkdir -p \"${root}/data/run\" \"${root}/data/logs\"",
+                    "if XDG_RUNTIME_DIR=\"${root}/data/run\" pactl info >/dev/null 2>&1; then"
+                            + " echo 'PulseAudio: 已在运行';"
+                            + " else XDG_RUNTIME_DIR=\"${root}/data/run\" setsid nohup"
+                            + " \"${root}/bin/pulse-daemon.sh\" >> \"${root}/data/logs/pulse.log\""
+                            + " 2>&1 < /dev/null &"
+                            + " for i in $(seq 1 20); do"
+                            + " XDG_RUNTIME_DIR=\"${root}/data/run\" pactl info >/dev/null 2>&1"
+                            + " && break; sleep 0.5; done;"
+                            + " XDG_RUNTIME_DIR=\"${root}/data/run\" pactl info >/dev/null 2>&1; fi"
+            )),
+            Map.entry("container-selfcheck", List.of(
+                    "bad=0;"
+                            + " for c in Xvfb xdotool pactl python3 bash; do"
+                            + " command -v $c >/dev/null && echo 'PASS' $c"
+                            + " || { echo 'FAIL' $c; bad=$((bad+1)); }; done;"
+                            + " [ -x \"${root}/.local/wine/bin/wine\" ] && echo 'PASS wine'"
+                            + " || { echo 'FAIL wine'; bad=$((bad+1)); };"
+                            + " [ -x \"${root}/venv/bin/selkies\" ] && echo 'PASS selkies'"
+                            + " || { echo 'FAIL selkies'; bad=$((bad+1)); };"
+                            + " XDG_RUNTIME_DIR=\"${root}/data/run\" pactl info >/dev/null 2>&1"
+                            + " && echo 'PASS pulse' || { echo 'FAIL pulse'; bad=$((bad+1)); };"
+                            + " [ -d /dev/snd ] && echo 'PASS /dev/snd'"
+                            + " || { echo 'FAIL /dev/snd'; bad=$((bad+1)); };"
+                            + " grep -q '\\[loopback' /proc/asound/cards 2>/dev/null"
+                            + " && echo 'PASS snd-aloop'"
+                            + " || { echo 'FAIL snd-aloop'; bad=$((bad+1)); };"
+                            + " [ -x \"${root}/bin/run-game.sh\" ] && echo 'PASS run-game.sh'"
+                            + " || { echo 'FAIL run-game.sh'; bad=$((bad+1)); };"
+                            + " exit $bad"
+            )),
+            Map.entry("container-uninstall", List.of(
+                    "pkill -f '[r]un-game.sh' || true;"
+                            + " pkill -f '[p]ulse-daemon.sh' || true;"
+                            + " pkill -f '[p]ulseaudio --daemonize=no' || true",
+                    "rm -f \"${root}\"/data/session-intent/*.started"
+                            + " \"${root}\"/data/session-intent/*.stopped",
+                    "rm -f \"${root}\"/data/sessions/*.pid",
+                    "rm -f \"$HOME/.config/pulse/default.pa\" \"$HOME/.config/pulse/daemon.conf\"",
+                    "rm -f \"${root}/bin/pulse-daemon.sh\" \"${root}/bin/pulse-setup.sh\"",
+                    "rm -f \"${root}/bin/selfcheck.sh\" \"${root}/bin/run-game.sh\"",
+                    "rm -f \"${root}/bin/stop-game.sh\" \"${root}/bin/wine-fonts.sh\"",
+                    "rm -f \"${root}/bin/game-assets.sh\"",
+                    "rm -f \"${root}/bin/build-wow64-wine.sh\"",
+                    "rm -rf \"${root}/data/artifacts\"",
+                    "rm -rf \"${root}/.local/wine\" \"${root}/.local/wine11\" \"${root}/venv\""
             ))
     );
 
@@ -166,7 +234,7 @@ public class DeployCommands {
      * Linux 提权步骤：token → 固定提权入口的子命令。
      *
      * 提权不再走 {@code sudo -n sh -c "<整行>"}：白名单放行 sh 等于放行任意 root 命令。
-     * 改为由 deploy.sh 安装的 {@code /usr/local/sbin/galworld-sudo} 只实现这几个固定动作，
+     * 改为由 deploy.sh 安装的 {@code /usr/local/sbin/moeshelf-sudo} 只实现这几个固定动作，
      * sudoers 也只放行对应子命令，于是页面不需要 sudo 密码，权限边界仍然是「只能做这些」。
      *
      * 脚本本体在仓库根 deploy.sh 的 heredoc 里（随引导脚本一起发到机器上），
@@ -182,7 +250,7 @@ public class DeployCommands {
             "uninstall-linux-packages", "uninstall-packages");
 
     /**
-     * 期望的提权脚本版本。脚本头部写 {@code # galworld-sudo-version: N}。
+     * 期望的提权脚本版本。脚本头部写 {@code # moeshelf-sudo-version: N}。
      *
      * 远程更新只替换 jar，磁盘上的包装脚本不会跟着变；改了命令表却用旧脚本时，
      * 表现是「页面点了报需要密码」。状态接口把这个版本号带出去，页面提示重跑 deploy.sh。
@@ -207,7 +275,7 @@ public class DeployCommands {
                     "'目录已就绪'"
             ),
             "add-firewall", List.of(
-                    "New-NetFirewallRule -DisplayName 'GalWorld Portal' -Direction Inbound -Protocol TCP -LocalPort 8088 -Action Allow -ErrorAction SilentlyContinue",
+                    "New-NetFirewallRule -DisplayName 'MoeShelf Portal' -Direction Inbound -Protocol TCP -LocalPort 8088 -Action Allow -ErrorAction SilentlyContinue",
                     "New-NetFirewallRule -DisplayName 'Sunshine TCP' -Direction Inbound -Protocol TCP -LocalPort 47984,47989,48010 -Action Allow -ErrorAction SilentlyContinue",
                     "New-NetFirewallRule -DisplayName 'Sunshine UDP' -Direction Inbound -Protocol UDP -LocalPort 47998-48000 -Action Allow -ErrorAction SilentlyContinue"
             ),
@@ -229,13 +297,13 @@ public class DeployCommands {
      * Windows 后半段 token：Map.of 最多 10 对，这里单列一张表，resolve 时两张都查。
      */
     private final Map<String, List<String>> windowsExtra = Map.of(
-            // 自签名 PKCS12：密码与 Linux 侧一致（changeit），门户通过 GALWORLD_KEYSTORE 读取
+            // 自签名 PKCS12：密码与 Linux 侧一致（changeit），门户通过 MOESHELF_KEYSTORE 读取
             "gen-cert", List.of(
                     "$dir = '${root}\\data\\certs'; New-Item -ItemType Directory -Force -Path $dir | Out-Null",
                     "$cert = New-SelfSignedCertificate -DnsName 'localhost' -CertStoreLocation 'Cert:\\CurrentUser\\My' -NotAfter (Get-Date).AddYears(10)",
                     "$pwd = ConvertTo-SecureString -String 'changeit' -AsPlainText -Force",
-                    "Export-PfxCertificate -Cert $cert -FilePath (Join-Path $dir 'galworld.p12') -Password $pwd | Out-Null",
-                    "'证书已导出: ' + (Join-Path $dir 'galworld.p12')"
+                    "Export-PfxCertificate -Cert $cert -FilePath (Join-Path $dir 'moeshelf.p12') -Password $pwd | Out-Null",
+                    "'证书已导出: ' + (Join-Path $dir 'moeshelf.p12')"
             ),
             // Sunshine 配置：把串流音频固定到 VB-Cable
             "configure-sunshine", List.of(
@@ -253,15 +321,15 @@ public class DeployCommands {
                     "[Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }",
                     "$auth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($u + ':' + $p))",
                     "$pin = -join (1..4 | ForEach-Object { Get-Random -Minimum 0 -Maximum 10 })",
-                    "Invoke-RestMethod -Method Post -Uri 'https://localhost:47990/api/pin' -Headers @{ Authorization = $auth } -ContentType 'application/json' -Body (@{ pin = $pin; name = 'GalWorld' } | ConvertTo-Json) | Out-Null",
+                    "Invoke-RestMethod -Method Post -Uri 'https://localhost:47990/api/pin' -Headers @{ Authorization = $auth } -ContentType 'application/json' -Body (@{ pin = $pin; name = 'MoeShelf' } | ConvertTo-Json) | Out-Null",
                     "'配对 PIN 已提交: ' + $pin"
             ),
             "register-autostart", List.of(
                     "$java = (Get-Command java.exe).Source",
-                    "$tr = `\"$java`\" -jar `\"${root}\\lib\\gal-world-portal.jar`\"",
-                    "schtasks /Create /TN 'GalWorldPortal' /TR $tr /SC ONLOGON /RL HIGHEST /F",
+                    "$tr = `\"$java`\" -jar `\"${root}\\lib\\moeshelf-portal.jar`\"",
+                    "schtasks /Create /TN 'MoeShelfPortal' /TR $tr /SC ONLOGON /RL HIGHEST /F",
                     "$moon = '${root}\\moonlight-web\\moonlight-web.exe'",
-                    "if (Test-Path $moon) { $tr2 = `\"$moon`\"; schtasks /Create /TN 'GalWorldMoonlightWeb' /TR $tr2 /SC ONLOGON /RL HIGHEST /F }",
+                    "if (Test-Path $moon) { $tr2 = `\"$moon`\"; schtasks /Create /TN 'MoeShelfMoonlightWeb' /TR $tr2 /SC ONLOGON /RL HIGHEST /F }",
                     "'计划任务已注册'"
             ),
             "verify-windows", List.of(
@@ -283,7 +351,7 @@ public class DeployCommands {
                     "'运行时组件已清理'"
             ),
             "uninstall-windows-sys", List.of(
-                    "Unregister-ScheduledTask -TaskName 'GalWorldMoonlightWeb' -Confirm:$false -ErrorAction SilentlyContinue",
+                    "Unregister-ScheduledTask -TaskName 'MoeShelfMoonlightWeb' -Confirm:$false -ErrorAction SilentlyContinue",
                     "$conf = Join-Path $env:ProgramFiles 'Sunshine\\config\\sunshine.conf'",
                     "if (Test-Path $conf) { Set-Content -Path $conf -Value ((Get-Content $conf) | Where-Object { $_ -notmatch '^\\s*virtual_sink\\s*=' }) -Encoding UTF8 }",
                     "Stop-Service SunshineService -Force -ErrorAction SilentlyContinue",

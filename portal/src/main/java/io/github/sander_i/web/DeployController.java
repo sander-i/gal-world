@@ -10,6 +10,7 @@ import io.github.sander_i.deploy.DeployRun;
 import io.github.sander_i.deploy.DeploySecurity;
 import io.github.sander_i.deploy.DeployService;
 import io.github.sander_i.platform.OsKind;
+import io.github.sander_i.platform.RuntimeMode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +47,7 @@ public class DeployController {
         security.check(req);
         return ResponseEntity.ok(Map.of(
                 "os", OsKind.current().name(),
+                "runtimeMode", RuntimeMode.current().name(),
                 "allowSudoPassword", deploy.allowSudoPassword(),
                 "elevation", deploy.elevation(),
                 "steps", deploy.status()));

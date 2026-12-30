@@ -53,7 +53,7 @@ class GameImportLifecycleTest {
         }).when(scan).writeEnv(any());
 
         sessions = mock(SessionService.class);
-        when(sessions.unitName(anyString())).thenReturn("galworld-game@sample-game");
+        when(sessions.unitName(anyString())).thenReturn("moeshelf-game@sample-game");
         when(sessions.start(anyString(), anyInt())).thenReturn(new SessionService.SessionStatus(
                 "sample-game", SessionService.State.RUNNING, "running", null, false));
         when(sessions.status(anyString(), anyInt())).thenReturn(new SessionService.SessionStatus(

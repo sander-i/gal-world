@@ -205,7 +205,7 @@ private void scanIfStale() {
 **改法**：批量查一次。
 
 ```bash
-systemctl --user list-units 'galworld-game@*' --all --no-legend --plain
+systemctl --user list-units 'moeshelf-game@*' --all --no-legend --plain
 ```
 
 一次拿到全部 unit 状态，内存建 map。加 1–2 秒 TTL 缓存（前端本来 5 秒才轮询）。
@@ -303,7 +303,7 @@ settings.cgRotationInterval()     → repo.findById
 | 项 | 现状 | 改法 |
 |---|---|---|
 | gzip | 未开 | `server.compression.enabled: true`（§1.1） |
-| HTTP/2 | 未配置 | `server.http2.enabled: true`，仅 HTTPS 生效；`GALWORLD_TLS=true` 时可用 |
+| HTTP/2 | 未配置 | `server.http2.enabled: true`，仅 HTTPS 生效；`MOESHELF_TLS=true` 时可用 |
 | `/api/settings` | 无缓存头 | 加 `ETag` + `Cache-Control: private, max-age=30` |
 | `/api/i18n/<locale>` | 123 KB 每次刷新重下 | 加 `ETag` + `max-age=3600` |
 | 入口 JS | 无 preload | `index.html` 加 `<link rel="modulepreload">` |
@@ -366,7 +366,7 @@ P0 全是低风险改动（配置 + 接线），先做。P1 需要改后端查�
 
 ## 8. 实施结果（2026-11-18）
 
-环境：本机 Windows 开发机，H2 文件库，`GALWORLD_ROOT` 指向临时库，40 个构造游戏
+环境：本机 Windows 开发机，H2 文件库，`MOESHELF_ROOT` 指向临时库，40 个构造游戏
 （每个 1 张封面 + 1 个 CG + 派生图，无历史游玩记录），`org.hibernate.SQL=DEBUG`
 统计日志行数，p50/p90 各跑 20 次。
 
@@ -399,6 +399,6 @@ P0 全是低风险改动（配置 + 接线），先做。P1 需要改后端查�
    否则只把 `toView` 改批量，其它调用点仍会按游戏逐个查设置。
 
 验收对照：§7 的 1–8 项全部满足（第 6 项在 Linux 上由
-`systemctl --user list-units 'galworld-game@*'` 一次取全部单元实现，本机 Windows
+`systemctl --user list-units 'moeshelf-game@*'` 一次取全部单元实现，本机 Windows
 无法验证 fork 次数；Windows 后端仍按 pid 文件逐个判断）。
 

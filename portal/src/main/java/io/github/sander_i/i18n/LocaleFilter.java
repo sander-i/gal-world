@@ -19,7 +19,7 @@ import java.io.IOException;
  *
  * 取值顺序：
  * <ol>
- *   <li>{@code X-GalWorld-Locale} 头——前端所有请求都带，用户选的界面语言</li>
+ *   <li>{@code X-MoeShelf-Locale} 头——前端所有请求都带，用户选的界面语言</li>
  *   <li>{@code ?lang=} 查询参数——EventSource / 浏览器直连下载带不了自定义头</li>
  *   <li>{@code Accept-Language}——直接访问 API 的脚本与浏览器默认</li>
  *   <li>站点默认语言</li>
@@ -30,7 +30,7 @@ import java.io.IOException;
 @Component
 public class LocaleFilter extends OncePerRequestFilter {
 
-    public static final String HEADER = "X-GalWorld-Locale";
+    public static final String HEADER = "X-MoeShelf-Locale";
     public static final String PARAM = "lang";
 
     private final I18nService i18n;
@@ -53,6 +53,7 @@ public class LocaleFilter extends OncePerRequestFilter {
 
     private String resolve(HttpServletRequest req) {
         String fromHeader = LocalePack.normalize(req.getHeader(HEADER));
+        if (fromHeader.isEmpty()) fromHeader = LocalePack.normalize(req.getHeader("X-GalWorld-Locale"));
         if (!fromHeader.isEmpty() && i18n.exists(fromHeader)) {
             return fromHeader;
         }

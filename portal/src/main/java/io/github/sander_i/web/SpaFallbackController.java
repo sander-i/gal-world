@@ -5,9 +5,12 @@
 
 package io.github.sander_i.web;
 
+import io.github.sander_i.service.SettingsService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
+
+import java.util.Set;
 
 /**
  * SPA 路由回退：前端是单页应用，直接访问 /game/xxx 或 /play/xxx 时
@@ -26,11 +29,27 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class SpaFallbackController {
 
+    /** 站点默认主题 Cookie：index.html 的内联脚本要在挂载前读到它，必须非 HttpOnly */
+    static final String THEME_COOKIE = "moeshelf_default_theme";
+
+    /** 与 SettingsService 的主题白名单一致；这里是写 Cookie 前的最后一道校验 */
+    private static final Set<String> THEMES =
+            Set.of("obsidian", "midnight", "sakura", "paper");
+
+    private final SettingsService settings;
+
+    public SpaFallbackController(SettingsService settings) {
+        this.settings = settings;
+    }
+
     @GetMapping({
             "/",
             "/games", "/games/**",
             "/game/**",
             "/play/**",
+            "/running",
+            "/login",
+            "/desktop-only",
             "/settings",
             "/admin",
             "/companies",
@@ -41,6 +60,25 @@ public class SpaFallbackController {
         res.setHeader("Cache-Control", "no-store, must-revalidate");
         res.setHeader("Pragma", "no-cache");
         res.setDateHeader("Expires", 0);
+        res.addHeader("Set-Cookie", themeCookie());
         return "forward:/index.html";
+    }
+
+    /**
+     * 站点默认主题 Cookie。
+     *
+     * 值必须先在白名单里核对再拼进响应头：头注入的入口通常就是「把库里的字符串
+     * 原样塞进 Set-Cookie」。settings.defaultTheme() 已经做过回退，这里再校验一次，
+     * 保证即使将来有人绕过 SettingsService 直接写库，也不会下发带换行的头。
+     *
+     * 非 HttpOnly 是刻意的：index.html 的防闪脚本在模块脚本之前同步执行，
+     * 只能靠 document.cookie 读取；它只是主题 id，不含任何凭据。
+     */
+    private String themeCookie() {
+        String theme = settings.defaultTheme();
+        if (!THEMES.contains(theme)) {
+            theme = "paper";
+        }
+        return THEME_COOKIE + "=" + theme + "; Path=/; SameSite=Lax";
     }
 }

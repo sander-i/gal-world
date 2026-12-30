@@ -7,12 +7,13 @@
 import { onLocaleChange, t } from '../i18n.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, inMaintenanceWindow, isMaintenanceError } from '../api'
+import { api, inMaintenanceWindow, isMaintenanceError, getWriteToken, onMaintenance } from '../api'
 import { formatPlaytime } from '../format'
 import { PHASES, phaseLabel, bootPercent, nextPercent, bootDecision,
   interruptionFor, isCleanExit } from '../play-boot'
 import { streamFitStyle, topGuardRect, WINDOW_SAMPLE_DELAYS,
-  WINDOW_STABLE_AFTER_MS, sameWindowRect } from '../play-crop'
+  WINDOW_STABLE_AFTER_MS, sameWindowRect, DEFAULT_TOPBAR_PX, topbarHeight }
+  from '../play-crop'
 import { playBackTarget } from '../play-origin'
 import { canvasAutoCalibrate } from '../feature-flags'
 import { buildSample, postTelemetry } from '../play-telemetry'
@@ -20,10 +21,26 @@ import { notify } from '../feedback'
 import { beginClose } from '../closing'
 import { useLatency } from '../use-latency'
 import { latencyTone } from '../latency'
+import { isMobile as viewportMobile, isPhoneLandscape } from '../mobile.js'
+import {
+  LEASE_REFRESH_MS, getViewClientId, defaultSessionStorage, defaultLocalStorage,
+  leaseFailure, releaseLeaseBeacon, readTouchpadEnabled, writeTouchpadEnabled,
+  createWakeLock,
+} from '../play-mobile'
+import TouchPad from '../components/TouchPad.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
 const router = useRouter()
 const route = useRoute()
+
+/**
+ * 是否用移动壳。
+ *
+ * 与全局的 isMobile 不同：游玩页横屏后宽度会超过 700px，但仍是手机——
+ * 只看宽度会让顶栏/关闭/虚拟按键在横屏全屏时全部卸载，页面上没有控件可用。
+ * 所以再并上「粗指针 + 矮视口」的横屏判定。
+ */
+const isMobile = computed(() => viewportMobile.value || isPhoneLandscape.value)
 
 /** 左上角返回：从哪来回哪去；直接访问地址时回首页 */
 const back = computed(() => playBackTarget(route))
@@ -34,10 +51,13 @@ function backToSource() {
 
 /**
  * 页面形态：
- * idle | booting | playing | not-started | stopped | crashed | error
+ * idle | booting | playing | not-started | stopped | crashed | error | occupied
  *
  * 用单一 view 而不是多个布尔量：启动、崩溃、停止是互斥状态，
  * 多布尔量很容易拼出「既在加载又显示崩溃」这种矛盾画面。
+ *
+ * occupied 是「另一台设备正在观看」：串流被租约拦下，不加载 iframe，
+ * 也不轮询会话——那台设备关掉游戏时，这里的轮询会误判成「游戏已停止」。
  */
 const view = ref('idle')
 const game = ref(null)
@@ -68,6 +88,105 @@ const TELEMETRY_MS = 10_000
 
 const fullscreenActive = computed(() => isFullscreen.value || isImmersive.value)
 const playing = computed(() => view.value === 'playing')
+
+// ---------------- 移动端状态 ----------------
+
+/**
+ * 顶栏高度（像素）。
+ *
+ * 真实高度由 CSS 变量 `--play-topbar-h` 提供（桌面 44px、移动端 56px），
+ * 这里测量顶栏元素的实际高度；元素渲染不出来时退回读变量。
+ * 两处同源（变量），改高度只改样式，`centerStream` 不用再写死数字。
+ */
+const topbarH = ref(DEFAULT_TOPBAR_PX)
+const wrapEl = ref(null)
+const mobileBarEl = ref(null)
+
+function measureTopbar() {
+  const rect = mobileBarEl.value?.getBoundingClientRect?.()
+  if (rect && rect.height > 0) {
+    topbarH.value = Math.round(rect.height)
+    return
+  }
+  // 移动顶栏不渲染（全屏/加载中）时读 CSS 变量；量不到再用 44 兜底
+  try {
+    topbarH.value = topbarHeight(getComputedStyle(wrapEl.value))
+  } catch {
+    topbarH.value = DEFAULT_TOPBAR_PX
+  }
+}
+
+/** 旋转屏幕/跨过断点时顶栏高度会变（移动 56 / 桌面 44），重新量一次并重算裁剪 */
+function onWindowResize() {
+  measureTopbar()
+  fitStage()
+}
+
+/** 移动端顶栏显隐：点画面切换，3 秒后自动隐藏 */
+const mobileBarVisible = ref(true)
+const mobileMenuOpen = ref(false)
+let mobileBarTimer = null
+const MOBILE_BAR_HIDE_MS = 3000
+
+/** 横屏全屏遮罩：自动全屏被拒（没有用户手势）时显示，等一次真实点击 */
+const needFullscreenGesture = ref(false)
+
+/** 观看租约状态：idle | acquiring | held | conflict | denied | bypass */
+const leaseState = ref('idle')
+const leaseClientId = ref('')
+let leaseTimer = null
+/**
+ * 串流 403 后的「重新申请租约」冷却。
+ *
+ * 403 可能只是门户重启把内存租约清掉了（浏览器还留着旧 Cookie），重申请一次
+ * 就能恢复。但若租约确实被别人占着，重申请会 409 并弹占用卡；若代理层持续
+ * 403 而申请又成功（配置错误等），无冷却会变成 403→重载→403 的死循环。
+ */
+const LEASE_RECOVER_COOLDOWN_MS = 15_000
+let lastLeaseRecoverAt = 0
+
+/** 断网重连提示 */
+const offline = ref(false)
+
+/**
+ * 维护提示。
+ *
+ * 全局 MaintenanceOverlay 挂在 App 根节点，全屏时不在渲染树里；游玩页自己
+ * 在 stage 内再提示一条，全屏下也能看到「门户正在更新维护」。
+ */
+const maintenanceHint = ref(false)
+let maintenanceTimer = null
+
+function showMaintenanceHint() {
+  maintenanceHint.value = true
+  clearTimeout(maintenanceTimer)
+  maintenanceTimer = setTimeout(() => { maintenanceHint.value = false }, 10_000)
+}
+
+// 任何 API 请求进入维护期都会广播；订阅后只在游玩页内提示，不弹全局遮罩
+const stopMaintenanceWatch = onMaintenance(showMaintenanceHint)
+
+/** iframe 的重建令牌：断网重连时换 key 强制重新握手 WebSocket */
+const frameKey = ref(0)
+
+/** 虚拟按键：默认关闭，用户在「更多」里显式打开 */
+const touchpadOn = ref(false)
+
+/** Wake Lock 句柄 */
+const wakeLock = createWakeLock({
+  request: () => {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.wakeLock) return null
+      return navigator.wakeLock.request('screen')
+    } catch {
+      // 非安全上下文（局域网 http）会抛：静默降级
+      return null
+    }
+  },
+})
+
+/** 移动端顶栏标题：游戏名过长时由 CSS 省略 */
+const topTitle = computed(() => game.value?.name || props.id)
 
 /** 顶部栏正中的时延：只在真正进入画面后采集 */
 const { latency } = useLatency(playing)
@@ -118,6 +237,8 @@ const stateText = computed(() => ({
   stopped: t('已停止'),
   crashed: t('异常终止'),
   error: t('连接失败'),
+  occupied: t('其他设备观看中'),
+  denied: t('观看权限被拒绝'),
 }[view.value] || '—'))
 
 const stateTone = computed(() => ({
@@ -125,6 +246,8 @@ const stateTone = computed(() => ({
   playing: 'running',
   crashed: 'error',
   error: 'error',
+  occupied: 'error',
+  denied: 'error',
 }[view.value] || ''))
 
 /** 空状态卡片：computed 而非常量，否则语言切换后不更新 */
@@ -157,6 +280,24 @@ const cards = computed(() => ({
     desc: '',
     primary: t('重试'),
   },
+  // 租约被占：不加载 iframe，也不提供「重新启动」——那会在别的设备正在
+  // 游玩时重启游戏，把对方的进度踢掉。只给「重试」（重新申请租约）与返回。
+  occupied: {
+    tone: 'error',
+    icon: '⇄',
+    title: t('其他设备正在观看'),
+    desc: t('同一游戏同一时间只能在一台设备上观看。请在那台设备上退出，或稍后重试。'),
+    primary: t('重试'),
+  },
+  // 403：租约接口被写接口令牌拦下（后端 409 才是「被别的设备占用」）。
+  // 不能复用 occupied 的文案：把令牌问题说成「别人在看」会让用户徒劳地等。
+  denied: {
+    tone: 'error',
+    icon: '🔒',
+    title: t('无法申请观看权限'),
+    desc: t('服务端启用了写接口令牌。请到「设置」页填写令牌后重试。'),
+    primary: t('重试'),
+  },
 }))
 
 /** 诊断显示退出码 0 且无信号：是正常退出，不是红色崩溃 */
@@ -180,6 +321,313 @@ const cardDesc = computed(() => {
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
+
+// ---------------- 观看租约 ----------------
+//
+// 代理层（StreamProxyController / StreamWsBridge）默认校验 Cookie，所以
+// 租约不只是移动端的事：桌面端不申请租约，iframe 会直接 403。
+// 但租约接口本身是「增强」：老后端没有这些接口（404）、维护期 5xx、断网时
+// 一律放行，退回引入租约之前的行为——否则升级顺序错一步，所有串流都打不开。
+
+/** 申请租约；返回 'held' | 'conflict' | 'denied' | 'bypass' */
+async function acquireLease() {
+  if (!leaseClientId.value) {
+    leaseClientId.value = getViewClientId(defaultSessionStorage())
+  }
+  const clientId = leaseClientId.value
+  if (!clientId) {
+    // sessionStorage 不可用（隐私模式）且生成也失败：不拿租约也能看
+    leaseState.value = 'bypass'
+    return 'bypass'
+  }
+  leaseState.value = 'acquiring'
+  try {
+    await api.acquireViewLease(props.id, clientId)
+    leaseState.value = 'held'
+    startLeaseTimer()
+    return 'held'
+  } catch (e) {
+    const kind = leaseFailure(e)
+    if (kind === 'conflict' || kind === 'denied') {
+      leaseState.value = kind === 'conflict' ? 'conflict' : 'denied'
+      stopLeaseTimer()
+      return kind
+    }
+    leaseState.value = 'bypass'
+    stopLeaseTimer()
+    return 'bypass'
+  }
+}
+
+/** 心跳续期；409 说明租约已被别的设备接管 */
+async function refreshLease() {
+  if (leaseState.value !== 'held' && leaseState.value !== 'bypass') return leaseState.value
+  const clientId = leaseClientId.value
+  if (!clientId) return leaseState.value
+  try {
+    await api.refreshViewLease(props.id, clientId)
+    if (leaseState.value === 'bypass') leaseState.value = 'held'
+    return 'held'
+  } catch (e) {
+    const kind = leaseFailure(e)
+    if (kind === 'conflict' || kind === 'denied') {
+      onLeaseConflict(kind)
+      return kind
+    }
+    // 网络抖动 / 维护期：保留当前状态，下一轮再试（TTL 还有 60 秒余量）
+    return leaseState.value
+  }
+}
+
+/**
+ * 租约被别人拿走：停掉画面与轮询，显示占用卡。
+ *
+ * 不保留正在跑的 iframe：它会对 403 的串流反复重连，既白耗流量又把日志刷满。
+ * 用户拿到租约后点「重试」，重走一遍启动流程即可。
+ */
+function onLeaseConflict(kind = 'conflict') {
+  if (pageGone) return
+  leaseState.value = kind === 'denied' ? 'denied' : 'conflict'
+  stopLeaseTimer()
+  stopPolling()
+  stopHeartbeat()
+  stopTelemetry()
+  wakeLock.release()
+  // 启动循环可能还在跑：作废当前 token，否则它下一轮会把 iframe 又打开
+  bootToken++
+  clearBootTimers()
+  showFrame.value = false
+  cursorObserver?.disconnect()
+  cursorObserver = null
+  // 不论当前在启动、游玩还是空状态卡，统一换成占用/拒绝卡：
+  // 继续停在原状态上会保留「重新启动」等入口，误点会踢掉正在看的那台设备
+  view.value = blockedView(kind)
+}
+
+function startLeaseTimer() {
+  stopLeaseTimer()
+  leaseTimer = setInterval(() => {
+    // 页面隐藏时不续期：让 90 秒 TTL 自然过期，另一台设备才能接管
+    if (document.visibilityState !== 'visible') return
+    refreshLease()
+  }, LEASE_REFRESH_MS)
+}
+
+function stopLeaseTimer() {
+  if (leaseTimer) {
+    clearInterval(leaseTimer)
+    leaseTimer = null
+  }
+}
+
+/**
+ * 释放租约。
+ *
+ * 用 keepalive fetch 而不是 sendBeacon：释放是 DELETE + JSON body，
+ * sendBeacon 只能发 POST，发出去后端也收不到 body（缺 clientId）。
+ * 不 await：卸载路径上等不了，失败由服务端 90 秒 TTL 兜底。
+ */
+function releaseLease() {
+  stopLeaseTimer()
+  if (!leaseClientId.value) return
+  releaseLeaseBeacon(props.id, leaseClientId.value, { token: getWriteToken() })
+  leaseState.value = 'idle'
+}
+
+/** 占用卡上的「重试」：重新申请，成功就重走启动流程 */
+async function retryLease() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const r = await acquireLease()
+    if (r === 'held' || r === 'bypass') {
+      await startBoot(autoCalibrateAllowed)
+    } else {
+      view.value = r === 'denied' ? 'denied' : 'occupied'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+/**
+ * 租约被拦时该显示哪张卡。
+ *
+ * 409 是「别的设备在看」，403 是「写接口令牌没填」——两种情况用户要做的事
+ * 完全不同，混用文案会让令牌问题看起来像等一会儿就好。
+ */
+function blockedView(result) {
+  return result === 'denied' ? 'denied' : 'occupied'
+}
+
+/**
+ * 串流 403 探测。
+ *
+ * iframe 里被 403 拦下时页面是空的，父页面读不到状态码；这里在 iframe 载入后
+ * 补一次带 Range 的 GET（只取首字节），按状态码区分「租约失效」与「还没起来」。
+ * 同源请求会带上 HttpOnly 的租约 Cookie，正是代理层校验的东西。
+ */
+async function probeStreamAccess() {
+  try {
+    const res = await fetch(streamUrl.value, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Range: 'bytes=0-0' },
+    })
+    if (res.status !== 403 || pageGone) return
+    // 403 有两种来源：门户重启清空了内存租约（浏览器旧 Cookie 随即失效），
+    // 或者真的被另一台设备接管。先重新申请一次——重启场景下这一步就能恢复，
+    // 不要直接弹「别人在看」。冷却窗口防止 403→重载→403 的死循环。
+    if (Date.now() - lastLeaseRecoverAt < LEASE_RECOVER_COOLDOWN_MS) {
+      onLeaseConflict()
+      return
+    }
+    lastLeaseRecoverAt = Date.now()
+    const r = await acquireLease()
+    if (pageGone) return
+    if (r === 'held' || r === 'bypass') {
+      await reloadStream()
+    } else if (r === 'conflict' || r === 'denied') {
+      onLeaseConflict(r)
+    }
+  } catch {
+    // 断网由 offline 事件处理，这里不当作租约问题
+  }
+}
+
+// ---------------- 移动端：顶栏 / 全屏 / 重连 ----------------
+
+/** 点画面：显隐顶栏，并在显示后 3 秒自动隐藏 */
+function toggleMobileBar() {
+  mobileBarVisible.value = !mobileBarVisible.value
+  mobileMenuOpen.value = false
+  scheduleMobileBarHide()
+}
+
+function scheduleMobileBarHide() {
+  clearTimeout(mobileBarTimer)
+  mobileBarTimer = null
+  if (!isMobile.value || !mobileBarVisible.value) return
+  // 菜单展开时不自动隐藏：用户正在选，突然消失会误触画面
+  if (mobileMenuOpen.value) return
+  mobileBarTimer = setTimeout(() => {
+    mobileBarVisible.value = false
+  }, MOBILE_BAR_HIDE_MS)
+}
+
+/**
+ * stage 上的指针按下：把隐藏的顶栏唤回来。
+ *
+ * 游玩中 iframe 会吞掉点击，顶栏显隐由注入 iframe 的监听负责；但未启动 /
+ * 启动失败 / 占用卡这些状态没有 iframe，顶栏 3 秒自动隐藏后就再也点不出来。
+ */
+function onStagePointerDown(e) {
+  if (!isMobile.value || mobileBarVisible.value) return
+  if (e.target?.closest?.('.play-bar')) return
+  showMobileBar()
+}
+
+function showMobileBar() {
+  if (!isMobile.value) return
+  mobileBarVisible.value = true
+  scheduleMobileBarHide()
+}
+
+/** 关闭「更多」菜单后重新开始 3 秒倒计时 */
+function closeMobileMenu() {
+  mobileMenuOpen.value = false
+  scheduleMobileBarHide()
+}
+
+/**
+ * 自动全屏 + 横屏锁。
+ *
+ * 浏览器要求 requestFullscreen 在用户手势里调用；进入游玩页是路由跳转，
+ * 多数浏览器会拒绝。失败时把「横屏全屏」按钮亮出来，等用户点一次。
+ * 桌面上不主动全屏——那会打断既有的鼠标操作习惯。
+ */
+async function tryAutoFullscreen() {
+  if (!isMobile.value || pageGone) return
+  if (fullscreenActive.value) return
+  const ok = await enterFullscreen()
+  needFullscreenGesture.value = !ok
+  if (ok) scheduleMobileBarHide()
+}
+
+/** 移动端「更多」菜单项：全屏失败时亮出「横屏全屏」按钮 */
+async function mobileFullscreen() {
+  closeMobileMenu()
+  if (fullscreenActive.value) return exitFullscreen()
+  const ok = await enterFullscreen()
+  needFullscreenGesture.value = !ok
+  if (ok) scheduleMobileBarHide()
+}
+
+/** 关闭入口：移动端先确认，桌面保持原来的一键关闭 */
+const confirmClose = ref(false)
+
+function requestClose() {
+  closeMobileMenu()
+  if (isMobile.value) {
+    confirmClose.value = true
+    return
+  }
+  closeGame()
+}
+
+function confirmCloseNow() {
+  confirmClose.value = false
+  closeGame()
+}
+
+/** 虚拟按键开关：默认关闭，写 localStorage 记住选择 */
+function toggleTouchpad() {
+  touchpadOn.value = !touchpadOn.value
+  writeTouchpadEnabled(defaultLocalStorage(), touchpadOn.value)
+}
+
+/** 断网：显示「重新连接」；重连要重新取租约，旧 Cookie 可能已经过期 */
+function reconnect() {
+  offline.value = false
+  // 正在玩：只重载画面，不重走启动进度；其它状态（启动中 / 占用卡）整体重来
+  if (view.value === 'playing') reloadStream()
+  else load()
+}
+
+async function reloadStream() {
+  const r = await acquireLease()
+  if (r === 'conflict' || r === 'denied') {
+    if (!pageGone) view.value = blockedView(r)
+    return
+  }
+  showFrame.value = false
+  await nextTick()
+  // 换 key 强制重建 iframe：只改 src 在部分浏览器里不会重新握手 WebSocket
+  frameKey.value++
+  showFrame.value = true
+  await nextTick()
+  fitStage()
+  // 重载后同样要补一次 403 探测：租约可能在这期间失效，否则页面停在空白
+  probeStreamAccess()
+}
+
+function onOffline() {
+  // 桌面端不显示重连层：保留引入移动端改造之前的断线表现
+  if (!isMobile.value) return
+  offline.value = true
+  // 断网时租约续不上，先停心跳，避免恢复后一屏过期请求
+  stopLeaseTimer()
+}
+
+function onOnline() {
+  if (!isMobile.value) return
+  offline.value = false
+  if (view.value === 'playing') reloadStream()
+  else if (view.value === 'booting') load()
+  else if (view.value === 'occupied' || view.value === 'denied') retryLease()
+}
+
 
 async function beat() {
   try {
@@ -240,7 +688,7 @@ function fixCursor() {
   const doc = frame.value?.contentDocument
   if (!doc) return
 
-  const styleId = 'galworld-cursor-fix'
+  const styleId = 'moeshelf-cursor-fix'
   if (!doc.getElementById(styleId)) {
     const s = doc.createElement('style')
     s.id = styleId
@@ -304,8 +752,19 @@ function tickBoot() {
 }
 
 async function startBoot(startedByUser = false) {
+  // 租约被占时绝不启动串流：另一台设备正在看，这里再挂 iframe 只会拿到 403，
+  // 还会因为反复重连把日志刷满。
+  if (leaseState.value === 'conflict' || leaseState.value === 'denied') {
+    view.value = blockedView(leaseState.value)
+    return
+  }
   autoCalibrateAllowed = startedByUser
   const token = ++bootToken
+  // 用户主动启动失败时的持久提示：失败后回到「未启动」卡，只在 toast 里报错
+  // 会让用户错过（3 秒后消失），也解释不了为什么按钮弹回原样。
+  const startFailedMsg = startedByUser
+    ? t('游戏没能启动，可能缺少可执行文件或运行环境。请检查游戏配置后重试。')
+    : ''
   clearBootTimers()
   stopPolling()
   stopHeartbeat()
@@ -324,7 +783,10 @@ async function startBoot(startedByUser = false) {
     st = await api.session(props.id)
   } catch (e) {
     // 平台更新/重启期间后端不可用：交给维护遮罩，不要当作启动失败
-    if (isMaintenanceError(e)) return
+    if (isMaintenanceError(e)) {
+      showMaintenanceHint()
+      return
+    }
     if (token === bootToken) failBoot(t('读取会话状态失败：{0}', e.message))
     return
   }
@@ -338,7 +800,7 @@ async function startBoot(startedByUser = false) {
     // 平台刚重启完，状态可能是瞬时的；继续按启动中等待
     setPhase('start', 4000)
   } else if (decision === 'crashed' || decision === 'halt') {
-    await haltNotRunning(token, st)
+    await haltNotRunning(token, st, startFailedMsg)
     return
   }
 
@@ -366,7 +828,7 @@ async function startBoot(startedByUser = false) {
       return
     }
     if (decision === 'halt') {
-      await haltNotRunning(token, st)
+      await haltNotRunning(token, st, startFailedMsg)
       return
     }
     if (decision === 'running' && st.streamReady) break
@@ -377,9 +839,21 @@ async function startBoot(startedByUser = false) {
   }
   if (token !== bootToken || view.value !== 'booting') return
 
+  // 会话确认在跑、马上要挂 iframe：这时才申请租约（MOBILE-PLAN §6.7）。
+  // 被别的设备占着就不加载 iframe，直接给占用卡；403 另给令牌提示卡。
+  const lease = await acquireLease()
+  if (token !== bootToken || view.value !== 'booting') return
+  if (lease === 'conflict' || lease === 'denied') {
+    clearBootTimers()
+    view.value = blockedView(lease)
+    return
+  }
+
   setPhase('player', 12_000)
   showFrame.value = true
   nextTick(fitStage)
+  // iframe 载入后补一次 403 探测：被代理层拒绝时页面是空白，父页面读不到状态码
+  probeStreamAccess()
 }
 
 function onFrameLoad() {
@@ -387,6 +861,7 @@ function onFrameLoad() {
   fixCursor()                       // 每次 iframe 载入都必须兜底
   watchInnerFullscreen()
   watchTopGuard()
+  watchInnerTap()
   // iframe 内部脚本错误（Selkies 客户端崩溃/解码异常）也上报
   try {
     const w = frame.value?.contentWindow
@@ -398,6 +873,57 @@ function onFrameLoad() {
   if (view.value !== 'booting') return
   setPhase('frame', 10_000)
   waitForFirstFrame()
+}
+
+/**
+ * 移动端「点画面显隐顶栏」。
+ *
+ * iframe 会吞掉所有指针事件，父页面的 `.play-stage` 收不到点击，所以把监听
+ * 挂到同源的 iframe 文档上（capture + passive，不改动事件本身，Selkies 与
+ * 游戏照常收到这一下点击）。桌面端不挂，鼠标逻辑保持原样。
+ */
+let innerTapHandler = null
+let innerTapWindow = null
+let innerCtxHandler = null
+
+function watchInnerTap() {
+  if (!isMobile.value) return
+  const w = frame.value?.contentWindow
+  if (!w) return
+  unwatchInnerTap()
+  innerTapHandler = () => toggleMobileBar()
+  // 长按菜单同理：只在移动端拦，桌面右键保持浏览器默认
+  innerCtxHandler = (e) => e.preventDefault()
+  try {
+    // 手势屏蔽必须注入 iframe 自己的文档：外层 stage 的 touch-action 管不到
+    // iframe 内部。只关掉双击缩放/下拉刷新，不碰 Selkies 的指针事件。
+    const doc = w.document
+    if (!doc.getElementById('moeshelf-mobile-guard')) {
+      const s = doc.createElement('style')
+      s.id = 'moeshelf-mobile-guard'
+      s.textContent = 'html, body { touch-action: manipulation !important;'
+        + ' overscroll-behavior: none !important; }'
+      doc.head.appendChild(s)
+    }
+    doc.addEventListener('pointerdown', innerTapHandler, { capture: true, passive: true })
+    doc.addEventListener('contextmenu', innerCtxHandler, { capture: true })
+    innerTapWindow = w
+  } catch {
+    // 跨域：忽略
+  }
+}
+
+function unwatchInnerTap() {
+  if (!innerTapWindow) return
+  try {
+    innerTapWindow.document.removeEventListener('pointerdown', innerTapHandler, { capture: true })
+    innerTapWindow.document.removeEventListener('contextmenu', innerCtxHandler, { capture: true })
+  } catch {
+    // 已卸载：忽略
+  }
+  innerTapHandler = null
+  innerCtxHandler = null
+  innerTapWindow = null
 }
 
 /**
@@ -472,6 +998,11 @@ function finishBoot() {
   updatePresence()
   refreshWindowRect()
   startTelemetry()
+  // 移动端：进入画面后取 Wake Lock，并尝试自动全屏（多半会被拒，交给遮罩）
+  if (isMobile.value) {
+    wakeLock.acquire()
+    tryAutoFullscreen()
+  }
   // 只在“本次由用户启动”的会话上自动校准：已经在跑的游戏重启会丢失进度
   if (autoCalibrateAllowed) {
     clearTimeout(autoCalibrateTimer)
@@ -485,6 +1016,7 @@ function failBoot(message) {
   clearBootTimers()
   showFrame.value = false
   stopHeartbeat()
+  wakeLock.release()
   leave()
   sendTelemetry('boot_failed', message)
   cardMessage.value = message
@@ -497,12 +1029,18 @@ async function haltNotRunning(token, st, message = '') {
   clearBootTimers()
   showFrame.value = false
   stopHeartbeat()
+  wakeLock.release()
+  // 会话已经不在跑：没有画面可看，别再占着观看租约
+  releaseLease()
   leave()
   if (st.crashed || st.state === 'FAILED') {
     cardMessage.value = message
     view.value = 'crashed'
     await loadDiagnostics()
   } else {
+    // 用户主动点过启动、但会话最终是 STOPPED（缺本体、环境不满足）：
+    // 状态卡要留下原因，否则按钮弹回原样，用户以为点击没生效。
+    cardMessage.value = message
     view.value = 'not-started'
   }
 }
@@ -538,6 +1076,7 @@ async function pollSession() {
   if (interruption === 'crashed') {
     stopPolling()
     stopHeartbeat()
+    wakeLock.release()
     showFrame.value = false
     cursorObserver?.disconnect()
     cardMessage.value = ''
@@ -549,6 +1088,7 @@ async function pollSession() {
   if (interruption === 'stopped') {
     stopPolling()
     stopHeartbeat()
+    wakeLock.release()
     showFrame.value = false
     cursorObserver?.disconnect()
     view.value = 'stopped'
@@ -578,6 +1118,9 @@ async function load() {
     view.value = 'error'
     return
   }
+  // 租约不在这里申请：停在「未启动 / 已停止」页时并没有串流，占着租约会让
+  // 另一台设备进同一个游戏的游玩页直接 409。申请点挪到真正要挂 iframe 之前
+  // （见 startBoot 的 player 阶段），符合 MOBILE-PLAN §6.7「启动串流前获取」。
   await startBoot()
 }
 
@@ -718,6 +1261,7 @@ function onPageError(e) {
 
 function primaryAction() {
   if (busy.value) return
+  if (view.value === 'occupied' || view.value === 'denied') return retryLease()
   if (view.value === 'not-started') return launch()
   if (view.value === 'stopped' || view.value === 'crashed') return restart()
   if (view.value === 'error') return load()
@@ -728,6 +1272,7 @@ function cancelBoot() {
   clearBootTimers()
   stopPolling()
   stopHeartbeat()
+  wakeLock.release()
   showFrame.value = false
   leave()
   router.push(`/game/${props.id}`)
@@ -747,6 +1292,7 @@ async function closeGame() {
   api.stopGame(props.id).catch((e) => notify.error(t("关闭失败：{0}", e.message)))
   stopPolling()
   stopHeartbeat()
+  wakeLock.release()
   leave()
   backToSource()
 }
@@ -767,23 +1313,49 @@ async function toggleFullscreen() {
   return enterFullscreen()
 }
 
+/**
+ * 进入全屏。返回是否真的拿到了全屏（或按平台退回了沉浸模式）。
+ *
+ * 返回布尔是因为移动端的自动全屏要靠它判断：浏览器拒绝时（没有用户手势）
+ * 需要显示一个「横屏全屏」按钮，而不是静默失败让用户以为点了没反应。
+ *
+ * 移动端不退回沉浸模式：沉浸会连顶栏一起藏掉（全局 `.play-wrap.immersive
+ * .play-bar{display:none}`），手机上既没有 Esc 也没有鼠标移入，等于没有出口。
+ */
 async function enterFullscreen() {
   const el = stage.value
-  if (!el) return
+  if (!el) return false
+  needFullscreenGesture.value = false
+  let ok = false
   try {
     if (el.requestFullscreen) {
       await el.requestFullscreen({ navigationUI: 'hide' })
+      ok = true
     } else if (el.webkitRequestFullscreen) {
       el.webkitRequestFullscreen()
+      ok = true
     } else {
-      enterImmersive()
+      ok = fallbackImmersive()
     }
   } catch {
-    // 用户拒绝或平台不允许（iOS Safari 非 video 元素）：退回沉浸模式，
-    // 不让按钮「点了没反应」
-    enterImmersive()
+    ok = fallbackImmersive()
   }
-  lockLandscape()
+  if (ok) lockLandscape()
+  return ok
+}
+
+/** 拿不到 Fullscreen API 时的桌面回退；移动端返回 false 交给遮罩按钮 */
+function fallbackImmersive() {
+  if (isMobile.value) return false
+  enterImmersive()
+  return true
+}
+
+/** 从全屏遮罩进入：这是用户手势，成功率最高 */
+async function fullscreenFromGesture() {
+  const ok = await enterFullscreen()
+  needFullscreenGesture.value = !ok
+  if (ok) scheduleMobileBarHide()
 }
 
 async function exitFullscreen() {
@@ -807,6 +1379,8 @@ function onFullscreenChange() {
   const el = document.fullscreenElement || document.webkitFullscreenElement
   isFullscreen.value = !!el && el === stage.value
   if (isFullscreen.value) isImmersive.value = false
+  // 全屏拿到后遮罩就不需要了；退出全屏也不重新弹——用户可能只是切换一下
+  if (isFullscreen.value) needFullscreenGesture.value = false
   nextTick(fitStage)
 }
 
@@ -837,6 +1411,19 @@ function onKeydown(e) {
   if (e.key === 'Escape' && isImmersive.value) exitFullscreen()
 }
 
+/** 虚拟键盘上的 Esc：沉浸模式没有浏览器原生的「按 Esc 退出」，这里补上 */
+function onTouchpadEscape() {
+  if (isImmersive.value) exitFullscreen()
+}
+
+/**
+ * 长按菜单：移动端 stage 内一律拦掉（长按弹出「保存图片/复制」会中断操作），
+ * 桌面端保持浏览器默认，不改既有行为。
+ */
+function onStageContextMenu(e) {
+  if (isMobile.value) e.preventDefault()
+}
+
 // ---------------- 生命周期 ----------------
 
 function clearAll() {
@@ -844,17 +1431,24 @@ function clearAll() {
   clearBootTimers()
   stopPolling()
   stopHeartbeat()
+  stopLeaseTimer()
   clearTimeout(streamFitTimer)
   streamFitTimer = null
   clearTimeout(autoCalibrateTimer)
   autoCalibrateTimer = null
+  clearTimeout(mobileBarTimer)
+  mobileBarTimer = null
   clearWindowSamples()
   stopTelemetry()
   autoCalibrateAllowed = false
   showFrame.value = false
+  confirmClose.value = false
+  needFullscreenGesture.value = false
+  mobileMenuOpen.value = false
   cursorObserver?.disconnect()
   cursorObserver = null
   unwatchInnerFullscreen()
+  unwatchInnerTap()
   unwatchTopGuard()
 }
 
@@ -942,6 +1536,24 @@ function clearWindowSamples() {
   windowSampleTimers = []
 }
 
+/**
+ * iframe 内部的顶部留白。
+ *
+ * 移动端顶栏是浮层（不占布局，隐藏后整块 stage 都是画面），所以裁剪必须
+ * 在 iframe 内部把顶栏高度让出来，否则画面顶端会被顶栏压住。
+ *
+ * 顶栏显隐时**不**重算裁剪：游戏里每次点按都会显隐顶栏，跟着重排画面会让
+ * 画面每点一下就跳一次，还会触发 Selkies 反复重算几何。所以留白按「顶栏
+ * 存在的高度」固定，顶栏隐藏时那一条显示为画布底色。
+ * 全屏/沉浸时顶栏不在渲染树里，留白归 0。桌面端顶栏占布局，stage 本来就在
+ * 它下面，同样返回 0。
+ */
+function topInset() {
+  if (!isMobile.value) return 0
+  if (fullscreenActive.value) return 0
+  return topbarH.value
+}
+
 function fitStage() {
   const el = stage.value
   const f = frame.value
@@ -995,24 +1607,31 @@ function centerStream(f) {
   // 只留一点上边距，避免画面最顶端贴着顶栏下沿——那一条正好对应游戏窗口
   // 的上沿（实测画布 y=12，正是 Wine 窗口边框），指针停在那里会触发
   // Kirikiri 的窗口菜单，画面闪一下。
+  //
+  // 移动端顶栏是浮层：顶栏可见时按它的高度让出位置，隐藏/全屏时让 0，
+  // 让画面用满整屏。桌面端 topInset() 恒为 0，行为与原来一致。
+  const inset = topInset()
   const full = innerBox(f)
+  // box 是「扣掉顶部留白之后」的可用区域；再把同一数值作为 topBar 传给裁剪，
+  // 容器才不会越过 iframe 下沿（桌面 inset=0，与原来完全一致）。
+  const topPad = INNER_TOP_GAP + inset
   const box = {
     width: full.width,
-    height: Math.max(1, full.height - INNER_TOP_GAP),
+    height: Math.max(1, full.height - topPad),
   }
   const canvas = {
     width: Number(game.value?.width) || 1280,
     height: Number(game.value?.height) || 720,
   }
   if (!box.width || !box.height) return
-  let style = doc.getElementById('galworld-stream-fit')
+  let style = doc.getElementById('moeshelf-stream-fit')
   if (!style) {
     style = doc.createElement('style')
-    style.id = 'galworld-stream-fit'
+    style.id = 'moeshelf-stream-fit'
     doc.head.appendChild(style)
   }
-  style.textContent = streamFitStyle(box, canvas, winRect.value, INNER_TOP_GAP)
-  topGuard.value = topGuardRect(box, canvas, winRect.value, INNER_TOP_GAP)
+  style.textContent = streamFitStyle(box, canvas, winRect.value, topPad)
+  topGuard.value = topGuardRect(box, canvas, winRect.value, topPad)
   // Selkies 的窗口几何只在 resize 时重算；容器改尺寸后要让它重新量一次
   clearTimeout(streamFitTimer)
   streamFitTimer = setTimeout(() => {
@@ -1083,10 +1702,22 @@ function unwatchTopGuard() {
 }
 
 function onVisibility() {
-  if (document.visibilityState === 'visible' && view.value === 'playing') {
-    pollSession()
-  } else if (document.visibilityState === 'hidden' && view.value === 'playing') {
-    sendTelemetry('hidden')
+  if (document.visibilityState === 'visible') {
+    if (view.value === 'playing') {
+      pollSession()
+      // 切回前台：系统在隐藏时释放了 Wake Lock，必须重新申请（仅移动端）
+      if (isMobile.value) wakeLock.onVisibility('visible')
+    }
+    if (leaseState.value === 'held') {
+      // 隐藏期间续租定时器是停的；回来先恢复定时器并立刻续一次，
+      // 若已被别的设备接管（409），refreshLease 会转成占用卡。
+      startLeaseTimer()
+      refreshLease()
+    }
+  } else if (document.visibilityState === 'hidden') {
+    if (view.value === 'playing') sendTelemetry('hidden')
+    // 隐藏时停止续租：让 90 秒 TTL 自然过期，另一台设备才能接管
+    stopLeaseTimer()
   }
   updatePresence()
 }
@@ -1096,7 +1727,29 @@ const stopLocaleWatch = onLocaleChange(() => {
   if (diagnostics.value) loadDiagnostics()
 })
 
+/** pagehide 是卸载路径上唯一还能发 keepalive 请求的时机；leave 已有心跳兜底 */
+function onPageHide() {
+  releaseLease()
+  leave()
+}
+
+/**
+ * 从 bfcache 返回：pagehide 里已经把租约释放了，但 iframe 还在，
+ * 回来必须立刻重新申请，否则接下来的串流请求会全部 403。
+ */
+function onPageShow(e) {
+  if (!e.persisted) return
+  if (view.value !== 'playing' && view.value !== 'booting') return
+  acquireLease().then((r) => {
+    if (r === 'conflict' || r === 'denied') view.value = blockedView(r)
+  })
+}
+
 onMounted(() => {
+  // 虚拟按键开关是用户自己的选择，跨会话保留
+  touchpadOn.value = readTouchpadEnabled(defaultLocalStorage())
+  // 首屏就离线时浏览器不一定再补发 offline 事件，这里先读一次（仅移动端提示）
+  offline.value = isMobile.value && typeof navigator !== 'undefined' && navigator.onLine === false
   window.addEventListener('error', onPageError)
   window.addEventListener('unhandledrejection', onPageError)
   load()
@@ -1105,15 +1758,24 @@ onMounted(() => {
     stageObserver.observe(stage.value)
   }
   nextTick(fitStage)
+  nextTick(measureTopbar)
+  window.addEventListener('resize', onWindowResize)
+  window.addEventListener('orientationchange', onWindowResize)
   document.addEventListener('visibilitychange', onVisibility)
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('webkitfullscreenchange', onFullscreenChange)
   window.addEventListener('keydown', onKeydown)
-  window.addEventListener('pagehide', leave)
+  window.addEventListener('pagehide', onPageHide)
+  window.addEventListener('pageshow', onPageShow)
+  window.addEventListener('offline', onOffline)
+  window.addEventListener('online', onOnline)
+  if (isMobile.value) scheduleMobileBarHide()
 })
 
 onBeforeUnmount(() => {
   stopLocaleWatch()
+  stopMaintenanceWatch()
+  clearTimeout(maintenanceTimer)
   sendTelemetry('unload')
   pageGone = true
   window.removeEventListener('error', onPageError)
@@ -1123,19 +1785,33 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('webkitfullscreenchange', onFullscreenChange)
+  window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('orientationchange', onWindowResize)
   window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('pagehide', leave)
+  window.removeEventListener('pagehide', onPageHide)
+  window.removeEventListener('pageshow', onPageShow)
+  window.removeEventListener('offline', onOffline)
+  window.removeEventListener('online', onOnline)
+  clearTimeout(mobileBarTimer)
+  wakeLock.dispose()
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
   if (document.webkitFullscreenElement) document.webkitExitFullscreen?.()
   unlockOrientation()
   clearAll()
+  releaseLease()
   leave()
 })
 </script>
 
 <template>
-  <div class="play-wrap" :class="{ immersive: isImmersive }" @mousemove="showBar = true">
-    <div class="play-bar" :class="{ dim: !showBar }" @mouseleave="showBar = false">
+  <div
+    class="play-wrap"
+    :class="{ immersive: isImmersive, 'play-mobile': isMobile }"
+    ref="wrapEl"
+    @mousemove="showBar = true"
+  >
+    <!-- 桌面顶栏：布局与行为保持原样，全部新逻辑都走 isMobile 分支 -->
+    <div v-if="!isMobile" class="play-bar" :class="{ dim: !showBar }" @mouseleave="showBar = false">
       <button class="ghost-btn" @click="backToSource">{{ back.label }}</button>
       <span class="title">{{ game?.name || id }}</span>
       <span class="play-state" :class="stateTone">{{ stateText }}</span>
@@ -1163,9 +1839,75 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div ref="stage" class="play-stage">
+    <!--
+      移动顶栏放在 stage 内：全屏的是 stage，顶栏作为它的子节点在全屏时
+      依然可见（这也是关闭确认、提示层要放进 stage 的原因）。
+      浮层而不占布局——隐藏后画面要用满整屏（`topInset` 让画面从它下方开始）。
+      高度由 `--play-topbar-h` 提供，`play-crop.js` 只认这个变量。
+    -->
+    <div
+      ref="stage"
+      class="play-stage"
+      @contextmenu="onStageContextMenu"
+      @pointerdown="onStagePointerDown"
+    >
+      <div
+        v-if="isMobile"
+        ref="mobileBarEl"
+        class="play-bar play-bar-mobile"
+        :class="{ 'is-hidden': !mobileBarVisible }"
+        @click.self="toggleMobileBar"
+      >
+        <button class="ghost-btn play-mobile-back" :aria-label="back.label" @click.stop="backToSource">←</button>
+        <span class="title play-mobile-title">{{ topTitle }}</span>
+        <span class="play-state" :class="stateTone">{{ stateText }}</span>
+        <div class="spacer" />
+        <button
+          class="ghost-btn"
+          :aria-expanded="mobileMenuOpen"
+          @click.stop="mobileMenuOpen = !mobileMenuOpen; scheduleMobileBarHide()"
+        >{{ t("更多") }}</button>
+
+        <div v-if="mobileMenuOpen" class="play-more-menu">
+          <button
+            v-if="playing"
+            class="btn"
+            :disabled="calibrating || autoCalibrating"
+            @click.stop="closeMobileMenu(); calibrateManual()"
+          >{{ calibrating || autoCalibrating ? t('校准中…') : t('校准分辨率') }}</button>
+          <button class="btn" @click.stop="closeMobileMenu(); router.push(`/game/${id}`)">
+            {{ t("会话管理") }}
+          </button>
+          <button class="btn" @click.stop="mobileFullscreen">
+            {{ fullscreenActive ? t('⤢ 退出全屏') : t('⛶ 全屏') }}
+          </button>
+          <button class="btn" :aria-pressed="touchpadOn" @click.stop="toggleTouchpad">
+            {{ touchpadOn ? t('虚拟按键：开') : t('虚拟按键：关') }}
+          </button>
+          <p class="play-more-hint">{{ t("虚拟按键发送的是按键事件，不支持中文输入法。") }}</p>
+          <button
+            v-if="view === 'playing' || view === 'booting'"
+            class="btn danger"
+            @click.stop="requestClose"
+          >{{ t("关闭游戏") }}</button>
+        </div>
+      </div>
+
+      <!--
+        顶栏隐藏后，画面上方留一条透明条用来把顶栏叫回来。
+        iframe 会吞掉所有点击，父页面收不到，所以只能用这条覆盖层：
+        高度只占顶栏那一块，而那块在裁剪里本来就是空隙 + 输入屏蔽带。
+      -->
+      <div
+        v-if="isMobile && !mobileBarVisible && !fullscreenActive"
+        class="play-tap-strip"
+        :style="{ height: topbarH + 'px' }"
+        @click="showMobileBar"
+      />
+
       <div v-if="showFrame" ref="viewport" class="play-viewport">
         <iframe
+          :key="frameKey"
           ref="frame"
           :src="streamUrl"
           class="play-frame"
@@ -1173,6 +1915,54 @@ onBeforeUnmount(() => {
           allowfullscreen
           @load="onFrameLoad"
         />
+      </div>
+
+      <!-- 虚拟按键：默认关闭，用户在「更多」里打开后才出现 -->
+      <TouchPad
+        v-if="isMobile && touchpadOn && playing"
+        :frame="frame"
+        @escape="onTouchpadEscape"
+      />
+
+      <!-- 自动全屏被拒（没有用户手势）：给一个按钮，点击后才真正进全屏。
+           只在顶栏可见时提示，顶栏自动隐藏后不再挡画面（仍可从「更多」进入）。 -->
+      <div
+        v-if="isMobile && needFullscreenGesture && !fullscreenActive && mobileBarVisible && !card && view !== 'booting'"
+        class="play-fs-prompt"
+      >
+        <button class="btn primary sm" @click="fullscreenFromGesture">{{ t("横屏全屏") }}</button>
+      </div>
+
+      <!-- 维护提示：全局遮罩在全屏时不可见，这里在 stage 内补一条 -->
+      <div v-if="isMobile && maintenanceHint" class="play-maintenance">
+        {{ t("门户正在更新维护，恢复后画面会自动重连。") }}
+      </div>
+
+      <!-- 断网：重新连接（重新取租约 + 重载 iframe）。
+           必须压过状态卡：断网时状态卡（未启动/占用/崩溃）会同时存在，
+           同 z-index 时后渲染的状态卡把「重新连接」按钮盖住，用户无法恢复。 -->
+      <div v-if="isMobile && offline" class="play-overlay play-overlay-top">
+        <div class="play-card tone-error">
+          <div class="play-card-icon">!</div>
+          <h1>{{ t("网络已断开") }}</h1>
+          <p class="play-card-desc">{{ t("检查网络后重新连接。重新连接会重新申请观看权限并重载画面。") }}</p>
+          <div class="play-card-actions">
+            <button class="btn primary sm" @click="reconnect">{{ t("重新连接") }}</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 关闭确认：只有移动端需要（桌面保持原来的一键关闭） -->
+      <div v-if="isMobile && confirmClose" class="play-overlay">
+        <div class="play-card tone-error">
+          <div class="play-card-icon">?</div>
+          <h1>{{ t("关闭游戏？") }}</h1>
+          <p class="play-card-desc">{{ t("关闭会结束当前会话，游戏会先尝试存盘再退出。") }}</p>
+          <div class="play-card-actions">
+            <button class="btn" @click="confirmClose = false">{{ t("取消") }}</button>
+            <button class="btn primary sm" @click="confirmCloseNow">{{ t("关闭游戏") }}</button>
+          </div>
+        </div>
       </div>
 
       <!-- 必须放在 stage 内：全屏时 stage 之外的内容不渲染 -->
@@ -1241,3 +2031,181 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+/*
+ * 游玩页移动端样式。
+ *
+ * 只放移动端形态（由 .play-mobile 限定），桌面端规则仍留在全局 styles.css，
+ * 这样桌面端连一条新规则都不会命中。颜色全部用既有主题变量。
+ */
+
+/*
+ * 顶栏高度变量：桌面 44px 与 styles.css 的 .play-bar 一致，移动端抬到 56px
+ * （放得下返回、标题、状态、更多四个元素并留出安全区）。
+ * JS 侧（topbarH / centerStream）读的是它，改高度只改这里。
+ */
+.play-wrap {
+  --play-topbar-h: 44px;
+}
+
+.play-wrap.play-mobile {
+  --play-topbar-h: 56px;
+}
+
+.play-mobile .play-bar-mobile {
+  /* 高度来自 --play-topbar-h（PlayView 的 topbarH），与 play-crop.js 同源 */
+  height: calc(var(--play-topbar-h) + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-left: calc(10px + env(safe-area-inset-left));
+  padding-right: calc(10px + env(safe-area-inset-right));
+  gap: 8px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* 压在提示层之上：加载失败/占用卡出现时顶栏仍要能返回，也不能被
+     遮罩的 backdrop-filter 糊掉 */
+  z-index: 10;
+  transition: opacity .2s, transform .2s;
+}
+
+.play-mobile .play-bar-mobile.is-hidden {
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+
+/* 顶栏里的「←」与「更多」也是触控目标，按 40px 抬（基础高度 28px） */
+.play-mobile .play-bar-mobile .ghost-btn {
+  height: var(--ctl-h-lg);
+}
+
+.play-mobile .play-mobile-back {
+  /* 只放箭头：返回文案带来源（「← 全部游戏」）在窄屏会挤掉游戏名，
+     完整语义放进 aria-label 给读屏 */
+  width: 34px;
+  padding: 0;
+  flex: none;
+}
+
+.play-mobile .play-mobile-title {
+  min-width: 0;
+  max-width: 38vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-mobile .play-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: calc(10px + env(safe-area-inset-right));
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(260px, calc(100vw - 28px));
+  padding: 10px;
+  border: 1px solid var(--media-line);
+  border-radius: var(--radius);
+  background: var(--media-glass-strong);
+  box-shadow: var(--shadow);
+}
+
+/* 菜单里的按钮统一走 .btn 的 md 档；不抬高到 lg，否则一行放不下。
+   底色/文字跟随顶栏的深色玻璃，不能用浅色主题的 .btn 默认色（会白字白底）。 */
+.play-mobile .play-more-menu .btn {
+  height: var(--ctl-h-md);
+  justify-content: center;
+  background: var(--media-overlay-btn);
+  border-color: var(--media-line);
+  color: var(--media-ink-strong);
+}
+
+.play-mobile .play-more-menu .btn:hover {
+  background: var(--media-overlay-btn-hover);
+}
+
+.play-mobile .play-more-menu .btn.danger {
+  color: var(--media-err);
+  border-color: color-mix(in srgb, var(--media-err) 40%, transparent);
+}
+
+.play-mobile .play-more-hint {
+  margin: 0;
+  color: var(--media-ink);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.play-mobile .play-tap-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  /* 透明但不吞掉布局：只用来接收「点一下叫回顶栏」 */
+  background: transparent;
+}
+
+/* 卡片/确认层要压过虚拟按键（z-index 5），否则按键条会挡住按钮 */
+.play-mobile .play-overlay {
+  z-index: 8;
+}
+
+/* 断网层要压过状态卡（同为 8，后渲染的会赢），否则「重新连接」点不到 */
+.play-mobile .play-overlay-top {
+  z-index: 10;
+}
+
+.play-mobile .play-fs-exit {
+  z-index: 11;
+  /* 让到顶栏下方：全屏时它与「更多」按钮重叠 51px，点更多会直接退出全屏 */
+  top: calc(var(--play-topbar-h) + env(safe-area-inset-top) + 8px);
+  right: calc(12px + env(safe-area-inset-right));
+  /* 基础高度是 28px，全屏下是唯一可见的退出控件，按 40px 触控目标抬 */
+  height: var(--ctl-h-lg);
+}
+
+.play-mobile .play-fs-prompt {
+  position: absolute;
+  top: calc(var(--play-topbar-h) + env(safe-area-inset-top) + 10px);
+  right: calc(10px + env(safe-area-inset-right));
+  z-index: 5;
+}
+
+/* 维护提示：压在 stage 顶部中间，全屏时也随 stage 一起渲染 */
+.play-mobile .play-maintenance {
+  position: absolute;
+  top: calc(var(--play-topbar-h) + env(safe-area-inset-top) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: calc(100vw - 28px);
+  padding: 8px 12px;
+  border: 1px solid var(--media-overlay-line);
+  border-radius: 999px;
+  background: var(--media-overlay-btn);
+  color: var(--media-ink-strong);
+  font-size: 12px;
+  text-align: center;
+}
+
+/*
+ * 只在 stage 内禁掉触摸浏览器的默认手势：
+ * - touch-action: manipulation 去掉双击缩放与 300ms 点击延迟；
+ * - overscroll-behavior: none 阻止下拉刷新/边缘回弹把页面带走。
+ * 全局的同类规则在 styles.css 的移动端基座里，这里只补 stage 这一块，
+ * 避免影响其它页面。
+ */
+.play-mobile .play-stage {
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  /* 顶栏是 stage 内的浮层：stage 从 y=0 开始，画面由 topInset 在 iframe
+     内部让出顶栏高度，stage 自己不加 padding（否则 iframe 矩形会缩水，
+     Selkies 的指针换算比例跟着变） */
+}
+</style>

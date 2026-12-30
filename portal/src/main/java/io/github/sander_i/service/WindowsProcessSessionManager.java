@@ -121,6 +121,7 @@ public class WindowsProcessSessionManager implements SessionManager {
             untop(rec.pid(), paths.logsDir().resolve(gameId + ".log"));
             runner.exec(List.of("taskkill", "/PID", String.valueOf(rec.pid()), "/T", "/F"),
                     Duration.ofSeconds(10));
+            if (alive(rec)) return status(gameId, port);
         }
         clear(rec == null ? recordFile(gameId) : rec.pidFile());
         write(stoppedMarker(gameId));
@@ -357,7 +358,7 @@ public class WindowsProcessSessionManager implements SessionManager {
     }
 
     /**
-     * 配置了 galworld.stream-url 就用它；否则返回 null，
+     * 配置了 moeshelf.stream-url 就用它；否则返回 null，
      * 让前端按当前页面主机名 + 游戏端口拼（与 Linux 一致）。
      */
     private String streamUrl(int port) {

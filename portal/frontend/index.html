@@ -2,42 +2,117 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Gal World</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>MoeShelf</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="theme-color" content="#efe9dd" />
     <script>
-      // 首屏防闪：在样式/脚本加载前把已存主题写到 <html> 上；
-      // 本机没有选择时用站点默认主题「素纸」的骨架变量，
-      // 完整变量由 main.js 在挂载前应用。
+      // 首屏防闪：在样式/脚本加载前把已存主题写到 <html> 上。
+      // 读取顺序：localStorage（本机选择）→ Cookie moeshelf_default_theme
+      // （站点默认主题，由后端下发）→ 内置 paper。
+      // 没有 Cookie 这一档时，把站点默认主题改成深色后，首屏会先亮一下 paper 的
+      // 米白底，再等 main.js 应用主题变暗——那一下就是明显的白闪。
+      //
+      // 为什么内联主题变量而不是 import theme.js：本脚本必须早于模块脚本执行，
+      // 而 <script type="module"> 是延迟执行的，等它跑完首屏已经画出来了。
+      // 代价是 paper 的骨架变量与 theme.js 各存一份，test/theme-default.test.js
+      // 会比对两者；改 DEFAULT_THEME_ID 或内置主题种子色时必须同步这里。
       (function () {
         try {
-          var t = JSON.parse(localStorage.getItem('galworld.theme') || 'null')
           var root = document.documentElement
+
+          // 站点默认主题 Cookie（后端 SpaFallbackController 下发，非 HttpOnly）
+          function cookieTheme() {
+            var m = document.cookie.match(/(?:^|;\s*)(?:moeshelf|galworld)_default_theme=([^;]+)/)
+            return m ? decodeURIComponent(m[1]) : ''
+          }
+
+          // 旧版 key 首次访问时迁到新 key
+          try {
+            if (localStorage.getItem('moeshelf.theme') == null) {
+              var legacyTheme = localStorage.getItem('galworld.theme')
+              if (legacyTheme != null) {
+                localStorage.setItem('moeshelf.theme', legacyTheme)
+                localStorage.removeItem('galworld.theme')
+              }
+            }
+          } catch (e) {}
+
+          // 与 theme.js 的 DEFAULT_THEME_ID / paper 种子色保持一致
+          var d = {
+            '--bg': '#efe9dd',
+            '--surface': '#fffcf5',
+            '--surface-2': 'color-mix(in srgb, #fffcf5 88%, #2a2520)',
+            '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
+            '--line': '#d8cdbb',
+            '--line-strong': 'color-mix(in srgb, #d8cdbb 70%, #2a2520)',
+            '--text': '#2a2520'
+          }
+
+          // 四个内置主题的骨架变量，取自 theme.js 的 BUILTIN_THEMES / deriveVars。
+          // obsidian 的 vars 为空（沿用 styles.css :root 默认值），这里也留空。
+          var builtin = {
+            obsidian: { base: 'dark', vars: null },
+            midnight: { base: 'dark', vars: {
+              '--bg': '#0b1119',
+              '--surface': '#121a24',
+              '--surface-2': 'color-mix(in srgb, #121a24 88%, #e2ecf5)',
+              '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
+              '--line': '#1e2a38',
+              '--line-strong': 'color-mix(in srgb, #1e2a38 70%, #e2ecf5)',
+              '--text': '#e2ecf5'
+            } },
+            sakura: { base: 'dark', vars: {
+              '--bg': '#16111a',
+              '--surface': '#221a28',
+              '--surface-2': 'color-mix(in srgb, #221a28 88%, #f4ecf4)',
+              '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
+              '--line': '#3a2d43',
+              '--line-strong': 'color-mix(in srgb, #3a2d43 70%, #f4ecf4)',
+              '--text': '#f4ecf4'
+            } },
+            paper: { base: 'light', vars: d }
+          }
+
+          var meta = document.querySelector('meta[name="theme-color"]')
+
+          function applyVars(vars) {
+            for (var k in vars) if (k.indexOf('--') === 0) root.style.setProperty(k, vars[k])
+          }
+
+          var t = JSON.parse(localStorage.getItem('moeshelf.theme') || 'null')
           if (t && t.vars) {
-            for (var k in t.vars) if (k.indexOf('--') === 0) root.style.setProperty(k, t.vars[k])
+            applyVars(t.vars)
             root.dataset.theme = t.id || 'custom'
             root.dataset.themeBase = t.base || 'dark'
             if ((t.base || 'dark') === 'light') {
               root.classList.remove('dark')
               root.style.colorScheme = 'light'
             }
+            if (meta && t.vars['--bg']) meta.content = t.vars['--bg']
           } else {
-            // 与 theme.js 的 DEFAULT_THEME_ID / paper 种子色保持一致
-            var d = {
-              '--bg': '#efe9dd',
-              '--surface': '#fffcf5',
-              '--surface-2': 'color-mix(in srgb, #fffcf5 88%, #2a2520)',
-              '--surface-hover': 'color-mix(in srgb, var(--surface-2) 94%, var(--text))',
-              '--line': '#d8cdbb',
-              '--line-strong': 'color-mix(in srgb, #d8cdbb 70%, #2a2520)',
-              '--text': '#2a2520'
+            var site = cookieTheme()
+            // hasOwnProperty：Cookie 是外部可控输入，直接 builtin[site] 会让
+            // 'constructor' / '__proto__' 这类值命中原型链上的对象
+            if (site && Object.prototype.hasOwnProperty.call(builtin, site)) {
+              // 本机没选过主题：用站点默认主题，避免「先 paper 后变深色」的闪
+              var th = builtin[site]
+              if (th.vars) applyVars(th.vars)
+              root.dataset.theme = site
+              root.dataset.themeBase = th.base
+              if (th.base === 'light') {
+                root.classList.remove('dark')
+                root.style.colorScheme = 'light'
+              }
+              if (meta && th.vars && th.vars['--bg']) meta.content = th.vars['--bg']
+            } else {
+              // 与 theme.js 的 DEFAULT_THEME_ID / paper 种子色保持一致
+              for (var k in d) root.style.setProperty(k, d[k])
+              root.dataset.theme = 'paper'
+              root.dataset.themeBase = 'light'
+              root.classList.remove('dark')
+              root.style.colorScheme = 'light'
             }
-            for (var k in d) root.style.setProperty(k, d[k])
-            root.dataset.theme = 'paper'
-            root.dataset.themeBase = 'light'
-            root.classList.remove('dark')
-            root.style.colorScheme = 'light'
           }
         } catch (e) {}
       })()
@@ -98,6 +173,19 @@
       @media (max-width: 1100px) { .boot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
       @media (max-width: 860px)  { .boot-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
       @media (max-width: 640px)  { .boot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      /*
+       * 移动端骨架：断点与 styles.css / src/mobile.js 一致（700px）。
+       * 网格两列、顶栏导航收起（导航移到挂载后的底部 tabbar）、
+       * 底部给 tabbar 留位——与真实布局对齐，挂载时不产生跳动。
+       */
+      @media (max-width: 700px) {
+        .boot-shell { padding: 0 14px 64px; }
+        .boot-topbar { padding: 16px 0 12px; margin-bottom: 22px; gap: 10px; }
+        .boot-nav { display: none; }
+        .boot-hero { height: 140px; margin-bottom: 22px; }
+        .boot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .boot-card-body { padding: 12px 12px 14px; }
+      }
       .boot-card {
         display: flex;
         flex-direction: column;

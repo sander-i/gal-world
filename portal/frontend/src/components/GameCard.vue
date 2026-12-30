@@ -34,6 +34,7 @@ defineEmits(['toggle', 'open'])
 /** 状态文案：computed 而非常量，否则语言切换后不更新 */
 const stateText = computed(() => ({
   RUNNING: t('运行中'),
+  BUSY: t('其他账号正在游玩'),
   STOPPED: t('已停止'),
   FAILED: t('异常'),
   UNKNOWN: t('未知'),
@@ -89,14 +90,13 @@ const stateText = computed(() => ({
     <div class="card-tags">
       <span v-for="tag in (game.tags || [])" :key="tag" class="mini-tag">{{ tag }}</span>
     </div>
-    <div v-if="game.width && game.height" class="card-meta">
-      {{ game.width }}×{{ game.height }}
-      <span class="dot-sep">·</span>
-      <span :title="t('累计游玩 {0} 秒', game.totalSeconds)">
-        {{ formatPlaytimeShort(game.totalSeconds) }}
+    <!-- 分辨率与时长共用一行，但窄屏只藏分辨率：时长是选游戏时要看的信息，
+         计划 §6.4 只要求隐藏公司/标签/分辨率 -->
+    <div class="card-meta">
+      <span v-if="game.width && game.height" class="card-res">
+        {{ game.width }}×{{ game.height }}
+        <span class="dot-sep">·</span>
       </span>
-    </div>
-    <div v-else class="card-meta">
       <span :title="t('累计游玩 {0} 秒', game.totalSeconds)">
         {{ formatPlaytimeShort(game.totalSeconds) }}
       </span>
@@ -105,7 +105,7 @@ const stateText = computed(() => ({
       <button
         class="mini-btn"
         :class="{ danger: game.state === 'RUNNING' && !launching }"
-        :disabled="busy || launching"
+        :disabled="busy || launching || game.state === 'BUSY'"
         @click.stop="$emit('toggle', $event)"
       >{{ launching ? (action === 'stop' ? t('关闭中…') : t('启动中…')) : game.state === 'RUNNING' ? t('停止') : t('启动') }}</button>
       <button
@@ -125,3 +125,32 @@ const stateText = computed(() => ({
     </div>
   </div>
 </template>
+
+<style scoped>
+/*
+ * 卡片移动端（MOBILE-PLAN §6.4）。
+ *
+ * 两列网格里每张卡只有约 150px 宽，公司 / 标签 / 分辨率这类次要信息
+ * 挤进去只能变成省略号，反而盖住游戏名。移动端统一隐藏，保留名称、
+ * 时长与启停按钮。桌面端（>700px）完全不受影响。
+ *
+ * 首页推荐网格（.grid-fixed-5）本来就在桌面隐藏公司与标签，
+ * 这里对列表页与首页一致生效。
+ */
+@media (max-width: 700px) {
+  .card-company,
+  .card-localization,
+  .card-tags,
+  .card-res { display: none; }
+
+  /*
+   * 触控目标：.mini-btn 基础高度是 --ctl-h-sm（28px），比全局 .btn 的移动端
+   * 抬升（lg=40px）更矮——卡片按钮不走 .btn 体系，必须单独抬到 40px。
+   * 全局基座只处理 .btn，漏掉这里会出现「同屏按钮两种高度」。
+   */
+  .mini-btn { height: var(--ctl-h-lg); }
+
+  /* 两列窄卡里标题容易顶成三行，收紧字号与行高 */
+  .card-title { font-size: 13.5px; line-height: 1.35; }
+}
+</style>

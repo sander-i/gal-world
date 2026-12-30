@@ -2,27 +2,62 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 远程更新器。由 Portal 通过 systemd-run --user 拉起，独立于 Portal 存活。
+# MoeShelf 远程更新器。由 Portal 通过 systemd-run --user 拉起，独立于 Portal 存活。
 # 只更新 jar 与 H2；不触碰 games/、wineprefix、存档。
 set -Eeuo pipefail
 
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
-JAR="$GALROOT/lib/gal-world-portal.jar"
-DB="$GALROOT/data/portal/gal-world.mv.db"
-REQ="$GALROOT/data/update-request.json"
-STATUS="$GALROOT/data/update-status.json"
-LOG="$GALROOT/data/update.log"
-LOCK="$GALROOT/data/.update.lock"
-TMP="$GALROOT/lib/.update"
-PORTAL_PORT="${GALWORLD_PORTAL_PORT:-8088}"
-# 更新源可用 GALWORLD_UPDATE_API 指定；未指定时用 Portal 写进请求文件的地址。
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
+if [[ -f "$MOESHELFROOT/lib/moeshelf-portal.jar" || ! -f "$MOESHELFROOT/lib/gal-world-portal.jar" ]]; then
+  JAR="$MOESHELFROOT/lib/moeshelf-portal.jar"
+else
+  JAR="$MOESHELFROOT/lib/gal-world-portal.jar"
+fi
+if [[ -f "$MOESHELFROOT/data/portal/moeshelf.mv.db" || ! -f "$MOESHELFROOT/data/portal/gal-world.mv.db" ]]; then
+  DB="$MOESHELFROOT/data/portal/moeshelf.mv.db"
+else
+  DB="$MOESHELFROOT/data/portal/gal-world.mv.db"
+fi
+REQ="$MOESHELFROOT/data/update-request.json"
+STATUS="$MOESHELFROOT/data/update-status.json"
+LOG="$MOESHELFROOT/data/update.log"
+LOCK="$MOESHELFROOT/data/.update.lock"
+TMP="$MOESHELFROOT/lib/.update"
+PORTAL_PORT="${MOESHELF_PORTAL_PORT:-${GALWORLD_PORTAL_PORT:-8088}}"
+# 更新源可用 MOESHELF_UPDATE_API 指定；未指定时用 Portal 写进请求文件的地址。
 # systemd-run 的瞬态单元不继承 Portal 的环境变量，所以请求文件是主要来源。
-API="${GALWORLD_UPDATE_API:-}"
-DEFAULT_API="https://gitee.com/api/v5/repos/sander-o/gal-world"
+API="${MOESHELF_UPDATE_API:-${GALWORLD_UPDATE_API:-}}"
+DEFAULT_API="https://api.github.com/repos/sander-i/moeshelf"
 UNZIP="${UNZIP:-unzip}"
-# 私有 fork / 镜像的只读令牌：优先 GALWORLD_UPDATE_TOKEN，其次该文件（必须 0600，
+# 私有 fork / 镜像的只读令牌：优先 MOESHELF_UPDATE_TOKEN，其次该文件（必须 0600，
 # 内容 GITEE_TOKEN=... 或 UPDATE_TOKEN=...）。
-UPDATE_ENV="${GALWORLD_UPDATE_ENV:-$HOME/.config/galworld-update.env}"
+if [[ -n "${MOESHELF_UPDATE_ENV:-}" ]]; then
+  UPDATE_ENV="$MOESHELF_UPDATE_ENV"
+elif [[ -n "${GALWORLD_UPDATE_ENV:-}" ]]; then
+  UPDATE_ENV="$GALWORLD_UPDATE_ENV"
+elif [[ -f "$HOME/.config/moeshelf-update.env" || ! -f "$HOME/.config/galworld-update.env" ]]; then
+  UPDATE_ENV="$HOME/.config/moeshelf-update.env"
+else
+  UPDATE_ENV="$HOME/.config/galworld-update.env"
+fi
+if [[ -n "${MOESHELF_UNIT:-}" ]]; then
+  PORTAL_UNIT="$MOESHELF_UNIT"
+elif [[ -n "${GALWORLD_UNIT:-}" ]]; then
+  PORTAL_UNIT="$GALWORLD_UNIT"
+elif [[ -f "$HOME/.config/systemd/user/moeshelf-portal.service" ]]; then
+  PORTAL_UNIT="moeshelf-portal"
+elif [[ -f "$HOME/.config/systemd/user/galworld-portal.service" ]]; then
+  PORTAL_UNIT="galworld-portal"
+else
+  PORTAL_UNIT="moeshelf-portal"
+fi
 UPDATE_TOKEN=""
 
 # 运行期状态。EXIT/ERR trap 依赖这些全局量判断是否需要补写 failed / 拉起门户。
@@ -63,7 +98,7 @@ require_cmds() {
 
 # 只读令牌只从环境或 0600 的 env 文件读取；不写日志、不放进 argv。
 load_token() {
-  UPDATE_TOKEN="${GALWORLD_UPDATE_TOKEN:-}"
+  UPDATE_TOKEN="${MOESHELF_UPDATE_TOKEN:-${GALWORLD_UPDATE_TOKEN:-}}"
   [[ -n "$UPDATE_TOKEN" ]] && return 0
   [[ -f "$UPDATE_ENV" ]] || return 0
   local perm token
@@ -179,7 +214,7 @@ journal_has_errors() {
   command -v journalctl >/dev/null 2>&1 || return 1
   [[ -n "${START_TS:-}" ]] || return 1
   local out
-  out="$(journalctl --user -u galworld-portal --since "$START_TS" -n 200 --no-pager 2>/dev/null || true)"
+  out="$(journalctl --user -u "$PORTAL_UNIT" --since "$START_TS" -n 200 --no-pager 2>/dev/null || true)"
   [[ -n "$out" ]] || return 1
   grep -Eq 'APPLICATION FAILED TO START|SchemaManagementException|FlywayException|BeanCreationException|Failed to start' <<<"$out"
 }
@@ -220,10 +255,11 @@ is_stopped_state() {
 }
 
 stop_portal() {
-  systemctl --user stop galworld-portal.service || true
+  local unit="$PORTAL_UNIT.service"
+  systemctl --user stop "$unit" || true
   local i state=""
   for i in $(seq 1 30); do
-    state="$(systemctl --user show galworld-portal.service -p ActiveState --value 2>/dev/null || true)"
+    state="$(systemctl --user show "$unit" -p ActiveState --value 2>/dev/null || true)"
     if is_stopped_state "$state"; then return 0; fi
     sleep 1
   done
@@ -233,7 +269,7 @@ stop_portal() {
 
 start_portal() {
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-  systemctl --user start galworld-portal.service
+  systemctl --user start "$PORTAL_UNIT.service"
 }
 
 fail_manual() {
@@ -260,12 +296,12 @@ rollback() {
   if ! install -m 664 "$BK/jar" "$JAR.tmp" || ! mv -f "$JAR.tmp" "$JAR"; then
     fail_manual "回滚失败：恢复 jar 失败，服务已停止，需人工恢复: $BK"
   fi
-  if [[ -f "$BK/gal-world.mv.db" ]]; then
-    if ! cp -a "$BK/gal-world.mv.db" "$DB.tmp" || ! mv -f "$DB.tmp" "$DB"; then
+  if [[ -f "$BK/moeshelf.mv.db" ]]; then
+    if ! cp -a "$BK/moeshelf.mv.db" "$DB.tmp" || ! mv -f "$DB.tmp" "$DB"; then
       fail_manual "回滚失败：恢复数据库失败，服务已停止，需人工恢复: $BK"
     fi
-    # H2 的残留文件是 gal-world.trace.db / gal-world.lock.db，
-    # 不是 gal-world.mv.db.trace.db，这里要从 DB 路径去掉 .mv.db 后缀再拼。
+    # H2 的残留文件是 moeshelf.trace.db / moeshelf.lock.db，
+    # 不是 moeshelf.mv.db.trace.db，这里要从 DB 路径去掉 .mv.db 后缀再拼。
     local db_base="${DB%.mv.db}"
     rm -f "$db_base.trace.db" "$db_base.lock.db" || log "清理数据库残留文件失败"
   fi
@@ -342,7 +378,7 @@ main() {
   fi
 
   local free_kb
-  free_kb="$(df -Pk "$GALROOT" | awk 'NR==2 {print $4}')"
+  free_kb="$(df -Pk "$MOESHELFROOT" | awk 'NR==2 {print $4}')"
   [[ "${free_kb:-0}" -ge 2097152 ]] || die "磁盘余量不足 2 GiB"
 
   phase downloading "获取 Release $TAG"
@@ -353,7 +389,7 @@ main() {
   # 用 jq 的 first() 取代 | head -1，避免 jq 被 SIGPIPE 影响 pipefail。
   manifest_url="$(printf '%s' "$rel" | jq -r '
     first(.assets[] | select(.name=="release-manifest.json") | .browser_download_url) // empty')"
-  jar_url="$(printf '%s' "$rel" | jq -r --arg n "gal-world-portal-$TARGET.jar" '
+  jar_url="$(printf '%s' "$rel" | jq -r --arg n "moeshelf-portal-$TARGET.jar" '
     first(.assets[] | select(.name==$n) | .browser_download_url) // empty')"
   [[ -n "$manifest_url" && -n "$jar_url" ]] || die "Release 缺少 manifest 或 jar"
 
@@ -394,10 +430,10 @@ main() {
   PORTAL_STOPPED=1
   PORTAL_STARTED=0
 
-  BK="$GALROOT/data/backups/pre-update-$CUR-$(date +%Y%m%d-%H%M%S)"
+  BK="$MOESHELFROOT/data/backups/pre-update-$CUR-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$BK"
   cp -a "$JAR" "$BK/jar"
-  if [[ -f "$DB" ]]; then cp -a "$DB" "$BK/gal-world.mv.db"; fi
+  if [[ -f "$DB" ]]; then cp -a "$DB" "$BK/moeshelf.mv.db"; fi
   [[ -s "$BK/jar" ]] || die "备份 jar 失败"
 
   phase replacing "替换 jar"
@@ -421,7 +457,7 @@ main() {
   phase success "更新完成 $CUR -> $TARGET"
   rm -f "$REQ" || log "删除 update-request.json 失败"
   rm -rf "$TMP" || log "清理临时目录失败"
-  ls -1dt "$GALROOT"/data/backups/pre-update-* 2>/dev/null | tail -n +4 | xargs -r rm -rf \
+  ls -1dt "$MOESHELFROOT"/data/backups/pre-update-* 2>/dev/null | tail -n +4 | xargs -r rm -rf \
     || log "清理旧备份失败"
   log "更新成功 $CUR -> $TARGET"
 }

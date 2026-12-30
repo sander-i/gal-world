@@ -118,6 +118,48 @@ export const TOP_GUARD_PX = 10
 export const TOP_GUARD_CANVAS_PX = 14
 
 /**
+ * 顶栏高度的 CSS 变量名。
+ *
+ * 顶栏高度原先写死在 styles.css 的 `.play-bar { height: 44px }`，裁剪算法那边
+ * 只能另抄一个数字。现在由组件在 `.play-wrap` 上声明这个变量（桌面 44px、
+ * 移动端更高），JS 侧统一用 `topbarHeight()` 读取，改高度只改一处。
+ */
+export const TOPBAR_VAR = '--play-topbar-h'
+
+/** 变量缺失时的兜底值，与桌面顶栏的原高度一致 */
+export const DEFAULT_TOPBAR_PX = 44
+
+/**
+ * 从 CSS 变量里读顶栏高度（像素）。
+ *
+ * 传 CSSStyleDeclaration（`getComputedStyle(el)`）；node 单测里传一个只有
+ * `getPropertyValue` 的假对象即可。读不到、值非法时回退到 44，保证调用方
+ * 拿到的永远是可以直接参与运算的数字。
+ */
+export function topbarHeight(styles, fallback = DEFAULT_TOPBAR_PX) {
+  let raw = ''
+  try {
+    raw = styles?.getPropertyValue?.(TOPBAR_VAR) || ''
+  } catch {
+    raw = ''
+  }
+  const n = Number.parseFloat(raw)
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
+
+/**
+ * 顶栏偏移量归一化。
+ *
+ * `topBar` 是可选的：调用方没有测量顶栏（例如全屏、或旧调用点）时按 0 处理，
+ * 不能让 `undefined + 数字` 变成 NaN 写进 CSS——那会让整条规则失效，
+ * 画面直接回到未裁剪状态。
+ */
+function normTop(topBar) {
+  const n = Number(topBar)
+  return Number.isFinite(n) ? n : 0
+}
+
+/**
  * 生成注入 iframe 的样式：容器按 viewW×viewH 居中，内部画布按 frameW×frameH
  * 放大并位移，窗口外的黑边被容器裁掉。
  *
@@ -132,13 +174,14 @@ export const TOP_GUARD_CANVAS_PX = 14
  * @param {{width:number,height:number}} box   stage 可用区域（已扣掉顶栏）
  * @param {{width:number,height:number}} canvas 串流画布
  * @param {{x:number,y:number,width:number,height:number}|null} win 窗口矩形
- * @param {number} topBar 顶栏高度，容器垂直居中时要让出来
+ * @param {number} [topBar] 顶栏高度（像素），容器垂直居中时要让出来；
+ *                         缺省按 0 处理（见 normTop）
  * @returns {string} CSS 文本
  */
 export function streamFitStyle(box, canvas, win, topBar) {
   const plan = cropPlan(box, canvas, win)
   const left = Math.round((box.width - plan.viewW) / 2)
-  const top = topBar + Math.round((box.height - plan.viewH) / 2)
+  const top = normTop(topBar) + Math.round((box.height - plan.viewH) / 2)
   return `
 .video-container {
   position: absolute !important;
@@ -166,7 +209,7 @@ export function streamFitStyle(box, canvas, win, topBar) {
  */
 export function topGuardRect(box, canvas, win, topBar) {
   const plan = cropPlan(box, canvas, win)
-  const top = topBar + Math.round((box.height - plan.viewH) / 2)
+  const top = normTop(topBar) + Math.round((box.height - plan.viewH) / 2)
   // 画布像素与 CSS 像素取大的那个：放大倍数小于 1 时（窗口比画布大）10 CSS
   // 像素已经覆盖不止 14 个画布像素，按 CSS 算；放大时按画布下限算。
   const band = Math.round(Math.max(TOP_GUARD_PX, TOP_GUARD_CANVAS_PX * plan.scale))

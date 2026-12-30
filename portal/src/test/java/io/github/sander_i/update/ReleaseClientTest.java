@@ -19,7 +19,7 @@ import static org.mockito.Mockito.*;
 class ReleaseClientTest {
 
     private static final String API = "https://gitee.com/api/v5/repos";
-    private static final String REPO_PATH = "sander-o/gal-world";
+    private static final String REPO_PATH = "sander-o/moeshelf";
     private static final String REPO = API + "/" + REPO_PATH;
 
     /** 用固定状态码替代真实 HTTP：key 为完整 URL，未命中返回 599 以避免误判 */
@@ -149,7 +149,7 @@ class ReleaseClientTest {
         // 连不上默认站时，管理页把三项改成镜像地址即可，不用改源码或重启
         SettingsService settings = mock(SettingsService.class);
         when(settings.updateApiBase()).thenReturn("https://mirror.example/api/v1/repos");
-        when(settings.updateRepo()).thenReturn("mirror/gal-world");
+        when(settings.updateRepo()).thenReturn("mirror/moeshelf");
         when(settings.updateWebBase()).thenReturn("https://mirror.example");
         java.util.List<String> seen = new java.util.ArrayList<>();
         ReleaseClient c = new ReleaseClient(new ObjectMapper(), API, "", "0.1.0", REPO_PATH,
@@ -165,15 +165,15 @@ class ReleaseClientTest {
             }
         };
         c.latest();
-        assertEquals("https://mirror.example/api/v1/repos/mirror/gal-world/releases/latest",
+        assertEquals("https://mirror.example/api/v1/repos/mirror/moeshelf/releases/latest",
                 seen.get(0));
-        assertEquals("https://mirror.example/api/v1/repos/mirror/gal-world", c.repoApiUrl());
-        assertEquals("https://mirror.example/mirror/gal-world/releases", c.releasesWebUrl());
+        assertEquals("https://mirror.example/api/v1/repos/mirror/moeshelf", c.repoApiUrl());
+        assertEquals("https://mirror.example/mirror/moeshelf/releases", c.releasesWebUrl());
     }
 
     @Test
     void blankSettingsFallBackToConfiguredSource() throws Exception {
-        // 设置里没填（或老库没有这三个键）时行为不变，仍用 GALWORLD_UPDATE_* 的默认值
+        // 设置里没填（或老库没有这三个键）时行为不变，仍用 MOESHELF_UPDATE_* 的默认值
         SettingsService settings = mock(SettingsService.class);
         when(settings.updateApiBase()).thenReturn("");
         when(settings.updateRepo()).thenReturn("");

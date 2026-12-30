@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - PulseAudio 音频源配置（幂等，可重复执行）
+# MoeShelf - PulseAudio 音频源配置（幂等，可重复执行）
 #
 # 每个游戏需要一条音频链：
 #   wine(ALSA hw:0,0,<slot>) → snd-aloop → (hw:0,1,<slot>)
-#     → pulse source  gal_<id>_in
+#     → pulse source  moeshelf_<id>_in
 #     → module-loopback
-#     → pulse sink    gal_<id>
-#     → selkies 采集  gal_<id>.monitor
+#     → pulse sink    moeshelf_<id>
+#     → selkies 采集  moeshelf_<id>.monitor
 #
 # 为什么不能直接用 module-alsa-source 当采集源:
 #   Selkies 的 --audio-device-name 语义是「sink 名」，它会把 .monitor 后缀去掉
@@ -19,7 +19,15 @@
 
 set -euo pipefail
 
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 mkdir -p "$XDG_RUNTIME_DIR/pulse" ~/.config/pulse
 
@@ -38,13 +46,13 @@ pactl info >/dev/null 2>&1 || { echo "ERROR: pulseaudio failed to start" >&2; ex
 
 # ---- 2. 为每个注册游戏建链 ----
 shopt -s nullglob
-for env in "$GALROOT"/games/*/game.env; do
+for env in "$MOESHELFROOT"/games/*/game.env; do
   ( set -a; . "$env"; set +a
     id="${GAME_ID:-$(basename "$(dirname "$env")")}"
     slot="${LOOPBACK_SLOT:-0}"
     card="${LOOPBACK_CARD:-0}"
-    src="gal_${id}_in"
-    sink="gal_${id}"
+    src="moeshelf_${id}_in"
+    sink="moeshelf_${id}"
 
     # 2a. ALSA 采集源（loopback 的采集侧子设备）
     #     - 必须显式给 channels/rate：缺省参数打开子设备会失败
@@ -75,7 +83,7 @@ for env in "$GALROOT"/games/*/game.env; do
     fi
 
     # 2c. loopback: source → sink（同频直通，adjust_time 让缓冲自行微调）
-    lb_marker="$XDG_RUNTIME_DIR/pulse/gal_${id}.loopback"
+    lb_marker="$XDG_RUNTIME_DIR/pulse/moeshelf_${id}.loopback"
     if [[ -f "$lb_marker" ]]; then
       echo "loopback for $id already registered"
     else

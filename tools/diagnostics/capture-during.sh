@@ -6,10 +6,10 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 G=sample-game
-D="$HOME/galworld/games/$G"
+D="$HOME/moeshelf/games/$G"
 export WINEPREFIX="$D/wineprefix"
 export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
-export ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-$G.conf"
+export ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-$G.conf"
 export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
 export LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 DISPLAY=:2
 
@@ -40,7 +40,7 @@ else:
 PYEOF
 
 echo "--- 通过 pulse 采集"
-timeout 4 parecord -d gal_sample-game.monitor --file-format=wav --rate=44100 --channels=2 --format=s16le /tmp/pc.wav 2>/dev/null
+timeout 4 parecord -d moeshelf_sample-game.monitor --file-format=wav --rate=44100 --channels=2 --format=s16le /tmp/pc.wav 2>/dev/null
 python3 - <<'PYEOF'
 import wave, struct, os
 p="/tmp/pc.wav"

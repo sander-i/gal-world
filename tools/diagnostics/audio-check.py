@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""采集 gal_sample-game.monitor 3 秒并统计噪声特征"""
+"""采集 moeshelf_sample-game.monitor 3 秒并统计噪声特征"""
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
 import subprocess, wave, struct, math, sys
 
 out = "/tmp/rec.wav"
-subprocess.run(["parecord", "-d", "gal_sample-game.monitor", "--file-format=wav",
+subprocess.run(["parecord", "-d", "moeshelf_sample-game.monitor", "--file-format=wav",
                 "--rate=48000", "--channels=2", "--format=s16le", out],
                timeout=5, capture_output=True)
 try:

@@ -43,7 +43,7 @@ public class WriteSecurityInterceptor implements HandlerInterceptor {
             return true;
         }
         // 这两组接口有自己的令牌体系，这里不重复校验
-        if (path.startsWith("/api/deploy/") || path.startsWith("/api/admin/")) {
+        if (path.startsWith("/api/auth/") || path.startsWith("/api/deploy/") || path.startsWith("/api/admin/")) {
             return true;
         }
         try {

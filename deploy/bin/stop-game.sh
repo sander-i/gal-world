@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World - 停止一个游戏会话
+# MoeShelf - 停止一个游戏会话
 # 用法: stop-game.sh <game-id>
 #
 # 顺序: 先杀 wine（触发 run-game.sh 的 wait 返回与 cleanup），再兜底清理。
@@ -10,8 +10,16 @@
 set -euo pipefail
 
 ID="${1:?usage: stop-game.sh <game-id>}"
-GALROOT="${GALWORLD_ROOT:-$HOME/galworld}"
-DIR="$GALROOT/games/$ID"
+if [[ -n "${MOESHELF_ROOT:-}" ]]; then
+  MOESHELFROOT="$MOESHELF_ROOT"
+elif [[ -n "${GALWORLD_ROOT:-}" ]]; then
+  MOESHELFROOT="$GALWORLD_ROOT"
+elif [[ ! -e "$HOME/moeshelf" && -d "$HOME/galworld" ]]; then
+  MOESHELFROOT="$HOME/galworld"
+else
+  MOESHELFROOT="$HOME/moeshelf"
+fi
+DIR="$MOESHELFROOT/games/$ID"
 ENVFILE="$DIR/game.env"
 
 [[ -r "$ENVFILE" ]] || { echo "missing $ENVFILE" >&2; exit 1; }
@@ -32,7 +40,7 @@ echo "[$(date '+%F %T')] stop game=$ID"
 #  - 启动器阶段窗口很小，主窗口出现后才是真正的目标，每次重发都重新挑一遍。
 # 宽限期默认 20s：KiriKiri 之类会把存档写盘放在退出流程末尾，
 # 实测从收到 WM_CLOSE 到进程真正结束要接近 10s，给 10s 会在最后一刻被强杀。
-GRACE_SECONDS="${GALWORLD_STOP_GRACE_SECONDS:-20}"
+GRACE_SECONDS="${MOESHELF_STOP_GRACE_SECONDS:-${GALWORLD_STOP_GRACE_SECONDS:-20}}"
 
 # 输出该显示号上「像游戏窗口」的 id：面积 > 100000 的都算（主窗口 + 启动器），
 # 排除 1x1 的光标窗口、隐藏消息窗口 —— 给它们发关闭请求没有意义。
@@ -116,8 +124,8 @@ fi
 # 因此停止会话时必须把本游戏的 source / loopback / sink 一并卸掉，
 # 让 subdevice 回到可用池。
 if command -v pactl >/dev/null 2>&1 && pactl info >/dev/null 2>&1; then
-  SRC="gal_${ID}_in"
-  SNK="gal_${ID}"
+  SRC="moeshelf_${ID}_in"
+  SNK="moeshelf_${ID}"
   pactl list short modules 2>/dev/null \
     | awk -v s="$SRC" -v k="$SNK" '
         $0 ~ /module-loopback/ && $0 ~ ("source=" s) && $0 ~ ("sink=" k) {print $1}

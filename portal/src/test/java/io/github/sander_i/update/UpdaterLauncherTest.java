@@ -54,7 +54,7 @@ class UpdaterLauncherTest {
         List<String> cmd = launcher(OsKind.LINUX, false).builder("upd-1").command();
         assertEquals("systemd-run", cmd.get(0));
         assertTrue(cmd.contains("--user"));
-        assertTrue(cmd.contains("--unit=galworld-updater-1"));
+        assertTrue(cmd.contains("--unit=moeshelf-updater-1"));
         assertEquals("/bin/bash", cmd.get(cmd.size() - 2));
         assertEquals(root.resolve("bin/updater.sh").toString(), cmd.get(cmd.size() - 1));
     }
@@ -83,6 +83,6 @@ class UpdaterLauncherTest {
         assertEquals((byte) 0xEF, bytes[0]);
         assertEquals((byte) 0xBB, bytes[1]);
         assertEquals((byte) 0xBF, bytes[2]);
-        assertTrue(new String(bytes, StandardCharsets.UTF_8).contains("GalWorldUpdater"));
+        assertTrue(new String(bytes, StandardCharsets.UTF_8).contains("MoeShelfUpdater"));
     }
 }

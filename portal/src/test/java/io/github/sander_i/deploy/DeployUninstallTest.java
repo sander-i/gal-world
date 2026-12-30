@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DeployUninstallTest {
 
     private static final Map<String, String> VARS = Map.of(
-            "root", "/home/tester/galworld",
-            "dataDir", "/home/tester/galworld/data",
+            "root", "/home/tester/moeshelf",
+            "dataDir", "/home/tester/moeshelf/data",
             "portalPort", "8088",
             "user", "tester");
 
@@ -92,10 +92,10 @@ class DeployUninstallTest {
                     assertFalse(withoutCache.contains("${root}/data")
                                     || withoutCache.contains("${root}\\data"),
                             id + " 不得删除数据目录: " + line);
-                    assertFalse(line.contains("galworld-portal.service")
+                    assertFalse(line.contains("moeshelf-portal.service")
                                     && (line.contains("rm ") || line.contains("stop ")),
                             id + " 不得停止或删除门户单元: " + line);
-                    assertFalse(line.contains("gal-world-portal.jar"),
+                    assertFalse(line.contains("moeshelf-portal.jar"),
                             id + " 不得删除门户 jar: " + line);
 
                     // 系统包只允许「卸载系统依赖」这一步动，且绝不能把 JDK 清掉——门户还要靠它跑
@@ -136,8 +136,8 @@ class DeployUninstallTest {
                 + String.join("\n", commands.resolve(OsKind.WINDOWS, "add-firewall"));
         String uninstallSys = String.join("\n", commands.resolve(OsKind.WINDOWS, "uninstall-windows-sys"));
 
-        assertTrue(install.contains("GalWorldMoonlightWeb"));
-        assertTrue(uninstallSys.contains("GalWorldMoonlightWeb"), "计划任务名必须与安装一致");
+        assertTrue(install.contains("MoeShelfMoonlightWeb"));
+        assertTrue(uninstallSys.contains("MoeShelfMoonlightWeb"), "计划任务名必须与安装一致");
         for (String rule : List.of("'Sunshine TCP'", "'Sunshine UDP'")) {
             assertTrue(install.contains(rule), "安装步骤缺少规则 " + rule);
             assertTrue(uninstallSys.contains(rule), "卸载步骤缺少规则 " + rule);

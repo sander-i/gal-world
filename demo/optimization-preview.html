@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Gal World · 优化样例</title>
+<title>MoeShelf · 优化样例</title>
 <style>
 :root{
   --bg:#0e1013; --surface:#16191f; --surface-2:#1c2028; --line:#262b33;
@@ -185,7 +185,7 @@ textarea{min-height:96px;resize:vertical}
 <div class="shell">
 
   <header class="topbar">
-    <div class="brand">GAL <em>WORLD</em></div>
+    <div class="brand">MOE <em>SHELF</em></div>
     <div class="spacer"></div>
     <input class="search" placeholder="搜索游戏名 / 简介">
     <button class="ghost-btn">设置</button>
@@ -488,15 +488,15 @@ textarea{min-height:96px;resize:vertical}
           <div class="panel-head"><h2>服务器路径</h2></div>
           <div class="path-box">
             <b>游戏实体</b><br>
-            ~/galworld/games/sample-game/sample-game.exe<br><br>
+            ~/moeshelf/games/sample-game/sample-game.exe<br><br>
             <b>封面</b><br>
-            ~/galworld/games/sample-game.meta/media/cover-1.png<br>
-            ~/galworld/games/sample-game.meta/media/cover-2.jpg<br><br>
+            ~/moeshelf/games/sample-game.meta/media/cover-1.png<br>
+            ~/moeshelf/games/sample-game.meta/media/cover-2.jpg<br><br>
             <b>图标</b><br>
-            ~/galworld/games/sample-game.meta/media/icon.png<br><br>
+            ~/moeshelf/games/sample-game.meta/media/icon.png<br><br>
             <b>宣传 CG</b><br>
-            ~/galworld/games/sample-game.meta/media/cg-1.mp4<br>
-            ~/galworld/games/sample-game.meta/media/cg-2.png
+            ~/moeshelf/games/sample-game.meta/media/cg-1.mp4<br>
+            ~/moeshelf/games/sample-game.meta/media/cg-2.png
           </div>
           <p class="note" style="margin-top:12px">只读展示，便于在服务器上定位文件。</p>
         </div>
@@ -536,7 +536,7 @@ function paint(canvas, seed){
   // 文字
   c.fillStyle = 'rgba(255,255,255,.92)';
   c.font = `${Math.round(H*.09)}px sans-serif`;
-  c.fillText('GAL WORLD', W*.06, H*.16);
+  c.fillText('MoeShelf', W*.06, H*.16);
   c.font = `${Math.round(H*.05)}px sans-serif`;
   c.fillStyle = 'rgba(255,255,255,.6)';
   c.fillText(`sample ${seed}`, W*.06, H*.24);

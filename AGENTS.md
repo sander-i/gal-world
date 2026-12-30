@@ -5,12 +5,13 @@
 
 ## 这是什么
 
-Gal World 是**自建云游戏平台**：把 Windows 视觉小说（galgame）部署到 Linux 或 Windows 主机，
+MoeShelf 是**自建云游戏平台**：把 Windows 视觉小说（galgame）部署到 Linux 或 Windows 主机，
 通过浏览器串流游玩。
 
-两个进程角色：
+进程角色：
 
 - **Portal**（Spring Boot + Vue，打成一个 jar）——游戏库、元数据、会话、媒体、存档、部署与更新。
+- **登录模块**（可选，Linux）——独立 jar 与 H2，由 Portal 托管在回环地址，未启用时零进程。
 - **串流链路**——Linux 走 Selkies + Wine + PulseAudio + snd-aloop；Windows 走 Sunshine + Moonlight Web。
 
 Portal 与串流链路解耦：Portal 负责起停与编排，实际画面/音频由串流端承担。
@@ -21,6 +22,8 @@ Portal 与串流链路解耦：Portal 负责起停与编排，实际画面/音�
 ## 仓库结构
 
 ```
+auth/                         独立 Maven 模块，版本用 ${revision}，发布脚本从 portal/pom.xml 传入
+  src/main/                   内部接口、账号、BCrypt、会话与记住我令牌轮换
 portal/                       Spring Boot 后端 + Vue 前端（单 jar 交付）
   pom.xml                     版本号唯一来源 + spring-boot-starter-parent
   src/main/java/io/github/sander_i/
@@ -28,12 +31,13 @@ portal/                       Spring Boot 后端 + Vue 前端（单 jar 交付�
     repo/                     仓储
     service/                  业务编排（游戏导入、会话、存档、部署、媒体…）
     web/                      控制器与 API
+    auth/                     登录模块生命周期、本地验签、Cookie、CSRF、部署令牌恢复
     security/                 鉴权、访问令牌、部署接口的 CIDR 限制
     update/                   远程更新（读 release manifest、校验、调用更新器）
     deploy/                   一键部署/卸载的步骤编排
     platform/                 平台差异（Linux / Windows）
   src/main/resources/
-    application.yml           配置；galworld.version 用 @project.version@
+    application.yml           配置；moeshelf.version 用 @project.version@
     static/                   前端构建产物（npm run build 生成；gitignore，不入库）
   frontend/                   Vue 3 + Element Plus + Vite
     src/                      页面与组件
@@ -43,6 +47,7 @@ deploy/                       部署脚本
   portal-deploy.sh            本机构建 → 上传 jar → 重启 → 健康检查
   bin/                        目标机上的运行脚本（保活、音频、游戏启停、更新器）
   win/                        Windows 安装/卸载/更新脚本
+  docker/                     容器镜像、入口脚本与 compose 示例
   systemd/                    systemd user unit 模板
 deploy.sh                     Linux 一键引导（系统依赖 → JDK → 证书 → 服务 → 健康检查）
 uninstall.sh                  彻底卸载
@@ -80,6 +85,15 @@ docs/                         环境搭建与各模块方案（接入、媒体�
 
 ## 常见改动怎么做
 
+### 改登录模块
+
+- 管理员创建账号，所有账号共享同一游戏库。不要加公开注册。登录启用时会话接管写令牌保护。
+- `AuthGate` 本地验签，同时检查撤销快照。故障时受保护接口返回 503，保留部署令牌 + CIDR 恢复通道。
+- `modules/auth/state.json` 为 0600，模块令牌和签名密钥只传给子进程，禁止写入日志或公共响应。
+- 发布清单的 `modules.auth` 必须与当前 Portal 同版本，下载后校验 SHA256。安装不自动启用。
+- 独立构建用 `mvn -f auth/pom.xml -Drevision=<从 portal/pom.xml 读取的版本> package`。
+  在 portal 目录用 `mvn -Dtest=AuthJarIT -Dauth.testJar=<模块 jar 路径> test` 验证跨进程契约。
+
 ### 加一个后端 API
 
 1. 实体放 `domain/`，仓储放 `repo/`，编排放 `service/`，控制器放 `web/`
@@ -109,7 +123,11 @@ docs/                         环境搭建与各模块方案（接入、媒体�
 1. 步骤编排在 `portal/src/main/java/io/github/sander_i/deploy/`，目标机脚本在 `deploy/bin/`
 2. 破坏性步骤必须二次确认，并在页面上实时回传日志
 3. 幂等：重复执行只更新 jar、按需重建证书、重启服务
-4. **脚本两份副本必须逐字节相同。** `deploy/bin/<x>` 供 `deploy/portal-deploy.sh` scp，
+4. **两种运行形态共用一套部署引擎。** `RuntimeMode`（`platform/RuntimeMode.java`）自动识别容器
+   并支持 `MOESHELF_DEPLOY_MODE` 强制覆盖；Linux 宿主机步骤是 `lin.*`，容器步骤是 `ct.*`，
+   由 `DeploySteps.forRuntime` 过滤。容器步骤不得使用 sudo / systemctl / modprobe，容器会话由
+   `LinuxProcessSessionManager` 直接管理子进程。详见 `docs/CONTAINER.md`
+5. **脚本两份副本必须逐字节相同。** `deploy/bin/<x>` 供 `deploy/portal-deploy.sh` scp，
    `portal/src/main/resources/deploy/linux/bin/<x>` 供 jar 安装（`DeployAssets`）；
    `GameAssetsScriptTest` 会校验，新增脚本还要同时登记到 `DeployAssets` 的清单，
    否则页面「一键部署」装不上，功能会在运行时才报错
@@ -130,13 +148,14 @@ docs/                         环境搭建与各模块方案（接入、媒体�
 更新链是：`release.sh` 生成 `release-manifest.json`（含 `version` / `tag` / `sha256` /
 `minFromVersion`）→ 上传 Release → 目标机更新器下载 → 校验 → 停服 → 备份 → 替换 → 健康检查 → 失败回滚。
 
-`minFromVersion` 决定「低于哪个版本不能自动升级」，可用 `GALWORLD_MIN_FROM_VERSION` 抬高。
+`minFromVersion` 决定「低于哪个版本不能自动升级」，可用 `MOESHELF_MIN_FROM_VERSION` 抬高。
 
 ## 验证改动
 
 ```bash
-# 后端测试
-cd portal && mvn test
+# 后端测试（从仓库根目录执行）
+(cd auth && mvn test)
+(cd portal && mvn test)
 
 # 前端测试与主题门禁
 cd portal/frontend && npm test && npm run check:theme
@@ -144,7 +163,7 @@ cd portal/frontend && npm test && npm run check:theme
 # 完整构建
 cd portal/frontend && npm ci && npm run build
 cd .. && mvn -DskipTests package
-# 产物：portal/target/gal-world-portal-<version>.jar
+# 产物：portal/target/moeshelf-portal-<version>.jar
 ```
 
 `mvn` 需要 JDK 17。本机若无 JDK，`deploy/release.sh` 会用它内置的 `JAVA_HOME_LOCAL`。

@@ -33,7 +33,7 @@ import java.util.List;
 public class DeploySecurity {
 
     private static final Logger log = LoggerFactory.getLogger(DeploySecurity.class);
-    public static final String HEADER = "X-GalWorld-Deploy-Token";
+    public static final String HEADER = "X-MoeShelf-Deploy-Token";
 
     private final String token;
     private final boolean configured;
@@ -41,8 +41,8 @@ public class DeploySecurity {
     private final List<Cidr> allowed = new ArrayList<>();
 
     public DeploySecurity(PathConfig paths,
-                          @Value("${galworld.deploy.token:}") String token,
-                          @Value("${galworld.deploy.allowed-cidrs:127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}")
+                          @Value("${moeshelf.deploy.token:}") String token,
+                          @Value("${moeshelf.deploy.allowed-cidrs:127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}")
                           String cidrs) {
         this.tokenFile = paths.dataDir().resolve("deploy-token");
         this.configured = token != null && !token.isBlank();
@@ -52,11 +52,11 @@ public class DeploySecurity {
             String persisted = loadPersisted();
             if (persisted != null) {
                 this.token = persisted;
-                log.info("galworld.deploy.token 未配置，复用已保存的令牌（{}）", tokenFile);
+                log.info("moeshelf.deploy.token 未配置，复用已保存的令牌（{}）", tokenFile);
             } else {
                 this.token = randomToken();
                 persist(this.token);
-                log.warn("galworld.deploy.token 未配置，已生成随机令牌并保存到 {}", tokenFile);
+                log.warn("moeshelf.deploy.token 未配置，已生成随机令牌并保存到 {}", tokenFile);
                 log.warn("令牌跨重启保持不变；删除该文件会重新生成，或在 application.yml 配置固定值");
             }
         }
@@ -80,6 +80,7 @@ public class DeploySecurity {
     /** 校验失败抛 SecurityException，由控制器转 403 */
     public void check(HttpServletRequest req) {
         String given = req.getHeader(HEADER);
+        if (given == null) given = req.getHeader("X-GalWorld-Deploy-Token");
         if (given == null || !constantTimeEquals(given, token)) {
             throw new SecurityException(I18n.t("缺少或错误的部署令牌"));
         }

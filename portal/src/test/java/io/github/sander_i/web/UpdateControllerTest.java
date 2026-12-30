@@ -7,6 +7,7 @@ package io.github.sander_i.web;
 
 import io.github.sander_i.platform.OsKind;
 import io.github.sander_i.update.UpdateService;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -18,7 +19,7 @@ class UpdateControllerTest {
     private UpdateService service() {
         UpdateService s = mock(UpdateService.class);
         var result = new UpdateService.CheckResult(
-                "0.1.0", "v0.1.1", "Gal World v0.1.1", true,
+                "0.1.0", "v0.1.1", "MoeShelf v0.1.1", true,
                 "发现新版本 v0.1.1", "https://x", "2026-11-07T21:00:00Z");
         when(s.check(false)).thenReturn(result);
         when(s.check(true)).thenReturn(result);
@@ -30,7 +31,7 @@ class UpdateControllerTest {
     void statusReturnsServiceStatus() {
         UpdateService s = service();
         when(s.status()).thenReturn(Map.of("phase", "idle"));
-        assertEquals("idle", new UpdateController(s, OsKind.LINUX).status().get("phase"));
+        assertEquals("idle", new UpdateController(s, OsKind.LINUX).status(new MockHttpServletRequest()).get("phase"));
     }
 
     @Test
@@ -40,7 +41,7 @@ class UpdateControllerTest {
         Map<?, ?> body = (Map<?, ?>) res.getBody();
         assertEquals("0.1.0", body.get("currentVersion"));
         assertEquals("v0.1.1", body.get("latestVersion"));
-        assertEquals("Gal World v0.1.1", body.get("releaseName"));
+        assertEquals("MoeShelf v0.1.1", body.get("releaseName"));
         assertEquals(Boolean.TRUE, body.get("hasUpdate"));
         assertEquals("发现新版本 v0.1.1", body.get("message"));
         assertEquals("https://x", body.get("releaseUrl"));
@@ -51,7 +52,7 @@ class UpdateControllerTest {
     void applyReturns202() {
         UpdateService s = service();
         var res = new UpdateController(s, OsKind.LINUX)
-                .apply(new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1"));
+                .apply(new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1"), new MockHttpServletRequest());
         assertEquals(202, res.getStatusCode().value());
         Map<?, ?> body = (Map<?, ?>) res.getBody();
         assertEquals("upd-1", body.get("jobId"));
@@ -63,7 +64,7 @@ class UpdateControllerTest {
     void applyAcceptedOnWindows() {
         UpdateService s = service();
         var res = new UpdateController(s, OsKind.WINDOWS)
-                .apply(new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1"));
+                .apply(new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1"), new MockHttpServletRequest());
         assertEquals(202, res.getStatusCode().value());
         verify(s).apply("v0.1.1", "UPDATE 0.1.1", false);
     }
@@ -89,7 +90,7 @@ class UpdateControllerTest {
         UpdateService s = service();
         when(s.apply("v0.1.0", "OVERRIDE v0.1.0", true)).thenReturn("upd-2");
         var res = new UpdateController(s, OsKind.LINUX)
-                .apply(new UpdateController.ApplyRequest("v0.1.0", "OVERRIDE v0.1.0", true));
+                .apply(new UpdateController.ApplyRequest("v0.1.0", "OVERRIDE v0.1.0", true), new MockHttpServletRequest());
         assertEquals(202, res.getStatusCode().value());
         verify(s).apply("v0.1.0", "OVERRIDE v0.1.0", true);
     }
@@ -98,9 +99,26 @@ class UpdateControllerTest {
     void applyRejectedOnOtherPlatforms() {
         var c = new UpdateController(service(), OsKind.OTHER);
         assertThrows(UnsupportedOperationException.class,
-                () -> c.apply(new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1")));
+                () -> c.apply(new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1"), new MockHttpServletRequest()));
         assertEquals(501, c.unsupported(new UnsupportedOperationException("x"))
                 .getStatusCode().value());
+    }
+
+    @Test
+    void applyAndStatusRequireDeployToken() {
+        var security = new io.github.sander_i.deploy.DeploySecurity(
+                new io.github.sander_i.config.PathConfig("."), "tok", "127.0.0.1/32");
+        var service = service();
+        when(service.status()).thenReturn(Map.of("phase", "idle"));
+        var c = new UpdateController(service, OsKind.LINUX, security);
+        assertThrows(SecurityException.class, () -> c.apply(
+                new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1"), new MockHttpServletRequest()));
+        assertThrows(SecurityException.class, () -> c.status(new MockHttpServletRequest()));
+        var req = new MockHttpServletRequest();
+        req.addHeader(io.github.sander_i.deploy.DeploySecurity.HEADER, "tok");
+        assertEquals(202, c.apply(new UpdateController.ApplyRequest("v0.1.1", "UPDATE 0.1.1"), req)
+                .getStatusCode().value());
+        assertEquals("idle", c.status(req).get("phase"));
     }
 
     @Test

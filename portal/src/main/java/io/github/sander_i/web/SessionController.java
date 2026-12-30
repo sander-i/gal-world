@@ -5,6 +5,7 @@
 
 package io.github.sander_i.web;
 
+import io.github.sander_i.domain.Game;
 import io.github.sander_i.platform.CommandRunner;
 import io.github.sander_i.platform.GameWindowProbe;
 import io.github.sander_i.platform.OsKind;
@@ -60,20 +61,25 @@ public class SessionController {
         return games.findById(id)
                 .map(g -> {
                     var st = sessions.status(g.getId(), g.getPort());
-                    // 配置了显式 streamUrl（Windows 的 Moonlight Web / 反向代理）
-                    // 时没有「游戏端口」可探，直接视为就绪；否则探 Selkies 端口。
-                    // 非 Linux（Windows/Moonlight 整机串流）没有每游戏端口可探，
-                    // 也直接视为就绪；端口区间外不探测，避免非法端口抛异常。
-                    boolean portOk = g.getPort() >= 9000 && g.getPort() <= 9100
-                            && runner.portOpen(g.getPort());
-                    boolean streamReady = st.streamUrl() != null
-                            || OsKind.current() != OsKind.LINUX
-                            || portOk;
                     return ResponseEntity.ok(new SessionStatusView(
                             g.getId(), st.state().name(), st.crashed(), st.streamUrl(),
-                            streamReady, windowProbe.present(g.getDisplayNum())));
+                            streamReady(g, st), windowProbe.present(g.getDisplayNum())));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * 串流是否就绪。抽出来给「运行中」列表复用，避免再走一次本控制器的完整查询
+     * （那会多做一次状态查询与窗口探测）。
+     *
+     * 配置了显式 streamUrl（Windows 的 Moonlight Web / 反向代理）时没有
+     * 「游戏端口」可探，直接视为就绪；否则探 Selkies 端口。非 Linux 没有
+     * 每游戏端口可探，也直接视为就绪；端口区间外不探测，避免非法端口抛异常。
+     */
+    public boolean streamReady(Game g, SessionService.SessionStatus st) {
+        boolean portOk = g.getPort() >= 9000 && g.getPort() <= 9100
+                && runner.portOpen(g.getPort());
+        return st.streamUrl() != null || OsKind.current() != OsKind.LINUX || portOk;
     }
 
     @GetMapping("/{id}/session/diagnostics")

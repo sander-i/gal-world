@@ -6,15 +6,15 @@
 set +euo pipefail
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 G=sample-game
-D="$HOME/galworld/games/$G"
+D="$HOME/moeshelf/games/$G"
 
 echo "=== 停止所有会话"
 for g in sample-game demo-game; do
-  systemctl --user stop "galworld-game@$g.service" 2>/dev/null
-  systemctl --user reset-failed "galworld-game@$g.service" 2>/dev/null
+  systemctl --user stop "moeshelf-game@$g.service" 2>/dev/null
+  systemctl --user reset-failed "moeshelf-game@$g.service" 2>/dev/null
 done
 for p in $(ps -eo pid,args | awk '/sample-game\.exe|game\.exe|winedbg|venv\/bin\/selkies/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done
-for g in sample-game demo-game; do WINEPREFIX="$HOME/galworld/games/$g/wineprefix" wineserver -k 2>/dev/null; done
+for g in sample-game demo-game; do WINEPREFIX="$HOME/moeshelf/games/$g/wineprefix" wineserver -k 2>/dev/null; done
 for p in $(ps -eo pid,args | awk '/Xvfb :/ && !/awk/ {print $1}'); do kill "$p" 2>/dev/null; done
 sleep 3
 rm -f /tmp/.X*-lock /tmp/.X11-unix/X*
@@ -25,7 +25,7 @@ for d in 0 1; do for s in 0 1; do printf "p%d/%d: " "$d" "$s"; head -1 "/proc/as
 echo "=== 起显示并跑游戏（+alsa）"
 export WINEPREFIX="$D/wineprefix"
 export WINEDLLOVERRIDES="winecoreaudio.drv=d;winepulse.drv=d"
-export ALSA_CONFIG_PATH="$HOME/galworld/data/alsa-$G.conf"
+export ALSA_CONFIG_PATH="$HOME/moeshelf/data/alsa-$G.conf"
 export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
 export LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 DISPLAY=:2
 

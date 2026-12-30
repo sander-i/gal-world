@@ -48,9 +48,9 @@ assignees: ''
 
 <!--
   建议附上：
-  - 门户日志：journalctl --user -u galworld-portal -n 100 --no-pager
+  - 门户日志：journalctl --user -u moeshelf-portal -n 100 --no-pager
     或启动 jar 的终端输出
-  - 部署相关：~/galworld/bin/selfcheck.sh 的输出（可看到实际生效的配置）
+  - 部署相关：~/moeshelf/bin/selfcheck.sh 的输出（可看到实际生效的配置）
   只需要相关片段，不要把整个日志文件贴上来。
 -->
 

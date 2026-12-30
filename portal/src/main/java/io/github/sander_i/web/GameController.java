@@ -5,6 +5,7 @@
 
 package io.github.sander_i.web;
 
+import io.github.sander_i.auth.CurrentUser;
 import io.github.sander_i.domain.Game;
 import io.github.sander_i.i18n.I18n;
 import io.github.sander_i.i18n.I18nText;
@@ -17,6 +18,7 @@ import io.github.sander_i.service.SettingsService;
 import io.github.sander_i.service.TagsAndMeta;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -163,14 +165,9 @@ public class GameController {
     public ResponseEntity<GameView> stop(@PathVariable String id) {
         return repo.findById(id)
                 .map(g -> {
-                    try {
-                        var st = sessions.stop(g.getId(), g.getPort());
-                        return ResponseEntity.ok(oneView(g, st, true));
-                    } finally {
-                        // 兜底结算：用户点了停止，就算 systemctl 调用失败也要把时长落账，
-                        // 否则进行中的记录会一直涨（开发环境无 systemctl 时正是如此）
-                        playtime.closeOpen(g.getId());
-                    }
+                    var st = sessions.stop(g.getId(), g.getPort());
+                    playtime.closeOpen(g.getId());
+                    return ResponseEntity.ok(oneView(g, st, true));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -178,7 +175,17 @@ public class GameController {
     public record MediaModeRequest(String mode) {
     }
 
-    /** 详情页大屏展示偏好：cg / cover，存进游戏配置，所有浏览器共用 */
+    @ExceptionHandler(SessionService.Conflict.class)
+    public ResponseEntity<?> busy(SessionService.Conflict e) {
+        return ResponseEntity.status(409).body(Map.of("code", "SESSION_BUSY", "message", e.getMessage()));
+    }
+
+    @ExceptionHandler(SessionService.SaveFailure.class)
+    public ResponseEntity<?> saveFailure(SessionService.SaveFailure e) {
+        return ResponseEntity.status(500).body(Map.of("code", "SAVE_FAILED", "message", e.getMessage()));
+    }
+
+    /** 详情页大屏展示偏好：登录后按账号和游戏保存。 */
     @PostMapping("/{id}/media-mode")
     public ResponseEntity<?> updateMediaMode(@PathVariable String id,
                                              @org.springframework.web.bind.annotation.RequestBody
@@ -191,8 +198,12 @@ public class GameController {
         }
         return repo.findById(id)
                 .map(g -> {
-                    g.setMediaMode(mode);
-                    repo.save(g);
+                    if (CurrentUser.get() == null) {
+                        g.setMediaMode(mode);
+                        repo.save(g);
+                    } else {
+                        settings.setMediaMode(id, mode);
+                    }
                     return ResponseEntity.ok(Map.of("mediaMode", mode));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
@@ -303,6 +314,6 @@ public class GameController {
                 ? playtimes.get(g.getId()).totalSeconds() : 0;
         return GameView.of(g, st, totalSeconds, tags, comps,
                 groupViews, coverItems, cgItems, coverMode, coverInterval, coverMode, coverInterval,
-                cgMode, cgOrder, cgInterval);
+                cgMode, cgOrder, cgInterval, settings.mediaMode(g.getId(), g.getMediaMode()));
     }
 }

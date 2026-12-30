@@ -69,6 +69,9 @@ public class LinuxEnvProbe implements EnvProbe {
     public AccountInfo account() {
         String user = System.getProperty("user.name", "unknown");
         List<String> groups = groups();
+        if (RuntimeMode.current() == RuntimeMode.CONTAINER) {
+            return containerAccount(user, groups);
+        }
         boolean root = "root".equals(user) || groups.contains("root");
         boolean sudo = root || groups.contains("sudo");
         boolean sudoNoPassword = runner.ok("sudo", "-n", "true");
@@ -94,6 +97,23 @@ public class LinuxEnvProbe implements EnvProbe {
                 new EnvPermission(I18n.t("libvirt 组"), libvirt, libvirt ? I18n.t("已加入") : I18n.t("不在 libvirt 组")));
 
         return new AccountInfo(user, sudo, groups, checks);
+    }
+
+    private AccountInfo containerAccount(String user, List<String> groups) {
+        boolean root = "root".equals(user) || groups.contains("root");
+        boolean snd = Files.isDirectory(Path.of("/dev/snd"));
+        boolean loopback = sndAloopLoaded();
+        boolean pythonVenv = runner.ok("python3", "-c", "import venv");
+        List<EnvPermission> checks = List.of(
+                new EnvPermission(I18n.t("运行模式"), true, I18n.t("容器模式")),
+                new EnvPermission(I18n.t("容器用户"), root,
+                        root ? "root" : I18n.t("非 root（APT 安装会失败）")),
+                new EnvPermission("/dev/snd", snd, snd ? I18n.t("已挂载") : I18n.t("未挂载")),
+                new EnvPermission("snd-aloop", loopback,
+                        loopback ? I18n.t("已加载") : I18n.t("未加载（宿主机需 modprobe snd-aloop）")),
+                new EnvPermission("Python venv", pythonVenv,
+                        pythonVenv ? I18n.t("python3 可用") : I18n.t("python3 缺失")));
+        return new AccountInfo(user, root, groups, checks);
     }
 
     @Override
@@ -123,11 +143,15 @@ public class LinuxEnvProbe implements EnvProbe {
         Path selkiesPath = paths.root().resolve("venv/bin/selkies");
         boolean selkies = Files.isExecutable(selkiesPath);
         boolean xvfb = Files.isExecutable(Path.of("/usr/bin/Xvfb")) || runner.ok("Xvfb", "-help");
-        boolean wine = runner.ok("wine", "--version");
-        String wineVersion = runner.output("wine", "--version");
+        Path bundleWine = paths.root().resolve(".local/wine/bin/wine");
+        boolean bundled = Files.isExecutable(bundleWine);
+        boolean wine = bundled || runner.ok("wine", "--version");
+        String wineVersion = bundled
+                ? runner.output(bundleWine.toString(), "--version")
+                : runner.output("wine", "--version");
         boolean loopback = sndAloopLoaded();
-        int pulseModules = countPulse("modules", "gal_");
-        int pulseSinks = countPulse("sinks", "gal_");
+        int pulseModules = countPulse("modules", "moeshelf_");
+        int pulseSinks = countPulse("sinks", "moeshelf_");
         boolean nginx = Files.isRegularFile(Path.of("/etc/nginx/nginx.conf"))
                 || Files.isRegularFile(Path.of("/usr/local/nginx/conf/nginx.conf"));
 
@@ -176,11 +200,11 @@ public class LinuxEnvProbe implements EnvProbe {
                 "snd-aloop: " + (loopback ? I18n.t("已加载") : I18n.t("未加载")),
                 I18n.t("链路: hw:0,0,<slot> → hw:0,1,<slot>"));
         List<String> captureDetails = List.of(
-                I18n.t("PulseAudio gal_ 模块: {0}", (pulseModules < 0 ? I18n.t("pactl 不可用") : pulseModules)),
-                I18n.t("命名: gal_<id>_in"));
+                I18n.t("PulseAudio moeshelf_ 模块: {0}", (pulseModules < 0 ? I18n.t("pactl 不可用") : pulseModules)),
+                I18n.t("命名: moeshelf_<id>_in"));
         List<String> loopbackDetails = List.of(
-                "PulseAudio gal_ sink: " + (pulseSinks < 0 ? I18n.t("pactl 不可用") : pulseSinks),
-                I18n.t("监听: gal_<id> monitor"),
+                "PulseAudio moeshelf_ sink: " + (pulseSinks < 0 ? I18n.t("pactl 不可用") : pulseSinks),
+                I18n.t("监听: moeshelf_<id> monitor"),
                 I18n.t("编码: pcmflux → Opus"));
 
         List<EnvGroup> groups = new ArrayList<>();
@@ -221,12 +245,12 @@ public class LinuxEnvProbe implements EnvProbe {
                                 : I18n.t("hw:0,0,<slot> · 未检测到 snd-aloop"),
                                 loopback ? "active" : "planned", audioHealth, alsaDetails),
                         new EnvItem(I18n.t("音频采集"), pulseModules >= 0
-                                ? "hw:0,1,<slot> · gal_<id>_in × " + pulseModules
-                                : "hw:0,1,<slot> · PulseAudio gal_<id>_in",
+                                ? "hw:0,1,<slot> · moeshelf_<id>_in × " + pulseModules
+                                : "hw:0,1,<slot> · PulseAudio moeshelf_<id>_in",
                                 "active", audioHealth, captureDetails),
                         new EnvItem(I18n.t("回环编码"), pulseSinks >= 0
-                                ? "gal_<id> sink × " + pulseSinks + " · monitor pcmflux → Opus"
-                                : "PulseAudio sink gal_<id> · monitor pcmflux → Opus",
+                                ? "moeshelf_<id> sink × " + pulseSinks + " · monitor pcmflux → Opus"
+                                : "PulseAudio sink moeshelf_<id> · monitor pcmflux → Opus",
                                 "active", audioHealth, loopbackDetails))));
         groups.add(new EnvGroup(I18n.t("外围"), nginx ? "warn" : "unknown",
                 nginx ? I18n.t("已安装 · 未接入门户") : I18n.t("未安装"),
@@ -240,21 +264,39 @@ public class LinuxEnvProbe implements EnvProbe {
         List<EnvPermission> perms = List.of(new EnvPermission(I18n.t("部署目录"),
                 pathOk, paths.root() + (pathOk ? I18n.t(" · 可读写") : I18n.t(" · 不可读写"))));
 
-        return new EnvScheme("selkies", "Selkies + Wine", "active",
-                I18n.t("当前线上方案：WebRTC 低延迟，有音频；pip 安装，无需 Docker"),
-                I18n.t("Xvfb 提供虚拟 X11 显示，Wine 运行 Windows 游戏，PulseAudio/snd-aloop 采集声音，Selkies 通过 WebRTC 推流到浏览器。每个游戏一个 systemd user 单元，Portal 只通过状态与文件系统管理会话。"),
-                List.of(I18n.t("WebRTC 延迟最低，音频链路完整"),
+        boolean container = RuntimeMode.current() == RuntimeMode.CONTAINER;
+        List<String> advantages = container
+                ? List.of(I18n.t("WebRTC 延迟最低，音频链路完整"),
+                        I18n.t("容器内无需 sudo 与 systemd，部署步骤直接以容器权限执行"),
+                        I18n.t("Portal 与串流链路同容器运行，镜像可整体迁移"))
+                : List.of(I18n.t("WebRTC 延迟最低，音频链路完整"),
                         I18n.t("pip 安装，不依赖 Docker 与镜像仓库"),
-                        I18n.t("Portal 与会话解耦，替换播放器不影响业务")),
-                List.of(I18n.t("无 GPU 时依赖 llvmpipe + x264 软编码，CPU 占用高"),
-                        I18n.t("Xvfb/Wine/ALSA/Pulse 组合配置复杂，排障成本高"),
-                        I18n.t("每游戏独立 WINEPREFIX 与声卡 slot，磁盘与配置量随游戏增长")),
-                List.of("Ubuntu 22.04+ / Debian 12+",
+                        I18n.t("Portal 与会话解耦，替换播放器不影响业务"));
+        List<String> requirements = container
+                ? List.of(I18n.t("Debian 12+ / Ubuntu 22.04+ 基础镜像"),
                         I18n.t("Python 3.10+ 与 venv"),
                         I18n.t("Wine 9.0+（32 位前缀）"),
                         I18n.t("snd-aloop 内核模块"),
                         I18n.t("每个游戏一个空闲 TCP 端口（默认 9002 起）"),
-                        "systemd --user + loginctl enable-linger"),
+                        I18n.t("容器以 root 运行，挂载 /dev/snd，宿主机已加载 snd-aloop"))
+                : List.of("Ubuntu 22.04+ / Debian 12+",
+                        I18n.t("Python 3.10+ 与 venv"),
+                        I18n.t("Wine 9.0+（32 位前缀）"),
+                        I18n.t("snd-aloop 内核模块"),
+                        I18n.t("每个游戏一个空闲 TCP 端口（默认 9002 起）"),
+                        "systemd --user + loginctl enable-linger");
+        return new EnvScheme("selkies", "Selkies + Wine", "active",
+                container
+                        ? I18n.t("容器模式：WebRTC 低延迟，有音频；容器内直装，无需 systemd / sudo")
+                        : I18n.t("当前线上方案：WebRTC 低延迟，有音频；pip 安装，无需 Docker"),
+                container
+                        ? I18n.t("Xvfb 提供虚拟 X11 显示，Wine 运行 Windows 游戏，PulseAudio/snd-aloop 采集声音，Selkies 通过 WebRTC 推流到浏览器。容器模式下 Portal 直接以子进程启动 run-game.sh，PulseAudio 以普通进程运行，无 systemd 单元。")
+                        : I18n.t("Xvfb 提供虚拟 X11 显示，Wine 运行 Windows 游戏，PulseAudio/snd-aloop 采集声音，Selkies 通过 WebRTC 推流到浏览器。每个游戏一个 systemd user 单元，Portal 只通过状态与文件系统管理会话。"),
+                advantages,
+                List.of(I18n.t("无 GPU 时依赖 llvmpipe + x264 软编码，CPU 占用高"),
+                        I18n.t("Xvfb/Wine/ALSA/Pulse 组合配置复杂，排障成本高"),
+                        I18n.t("每游戏独立 WINEPREFIX 与声卡 slot，磁盘与配置量随游戏增长")),
+                requirements,
                 groups,
                 List.of(), perms, List.of(), List.of());
     }
@@ -372,7 +414,7 @@ public class LinuxEnvProbe implements EnvProbe {
                                 "sudo apt install -y qemu-kvm libvirt-daemon-system virtinst",
                                 I18n.t("参考命令；未在本机执行")),
                         new EnvCommand(I18n.t("创建虚拟机示例"),
-                                "virt-install --name gal-win --memory 8192 --vcpus 4 "
+                                "virt-install --name moeshelf-win --memory 8192 --vcpus 4 "
                                         + "--disk size=60 --cdrom win.iso --os-variant win10",
                                 I18n.t("镜像、内存与磁盘按实际情况调整"))),
                 perms,

@@ -180,10 +180,18 @@ public class SessionDiagnosticsService {
     }
 
     private SystemdFacts systemdFacts(String gameId) {
-        if (OsKind.current() != OsKind.LINUX) {
+        if (OsKind.current() != OsKind.LINUX
+                || io.github.sander_i.platform.RuntimeMode.current()
+                == io.github.sander_i.platform.RuntimeMode.CONTAINER) {
             return null;
         }
-        String unit = "galworld-game@" + gameId + ".service";
+        String unit = "moeshelf-game@" + gameId + ".service";
+        if (!java.nio.file.Files.exists(java.nio.file.Path.of(System.getProperty("user.home"),
+                ".config", "systemd", "user", "moeshelf-game@.service"))
+                && java.nio.file.Files.exists(java.nio.file.Path.of(System.getProperty("user.home"),
+                ".config", "systemd", "user", "galworld-game@.service"))) {
+            unit = "galworld-game@" + gameId + ".service";
+        }
         CommandRunner.Result r = runner.exec(List.of(
                 "systemctl", "--user", "show", unit,
                 "--property=Result,ActiveState,SubState,ExecMainCode,ExecMainStatus"),

@@ -57,7 +57,7 @@ public class JdkDriftWatchdog {
     private final boolean enabled;
 
     public JdkDriftWatchdog(
-            @Value("${galworld.jdk-watchdog-enabled:true}") boolean enabled) {
+            @Value("${moeshelf.jdk-watchdog-enabled:true}") boolean enabled) {
         this.enabled = enabled;
         this.javaHome = Path.of(System.getProperty("java.home", ""));
         this.initialMtime = mtime(javaHome);
@@ -75,7 +75,9 @@ public class JdkDriftWatchdog {
      */
     @Scheduled(fixedDelay = CHECK_INTERVAL_MS, initialDelay = CHECK_INTERVAL_MS)
     public void check() {
-        if (!enabled) {
+        if (!enabled
+                || io.github.sander_i.platform.RuntimeMode.current()
+                == io.github.sander_i.platform.RuntimeMode.CONTAINER) {
             return;
         }
         long now = mtime(javaHome);

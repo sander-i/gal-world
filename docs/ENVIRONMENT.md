@@ -51,7 +51,7 @@ galgame（如 SenrenBanka）在 D3D 初始化时会顶满，wined3d 申请 64 Mi
 装到 `~/.local/wine11`；需要的游戏在该游戏的 `game.env` 里写：
 
 ```
-WINE_HOME=/home/<user>/galworld/.local/wine11
+WINE_HOME=/home/<user>/moeshelf/.local/wine11
 ```
 
 `run-game.sh` 的 wine 选择顺序是 `game.env` 的 `WINE_HOME` → `~/.local/wine` → 系统 wine。
@@ -98,7 +98,7 @@ Sunshine 作为 Windows 服务捕获桌面并硬件编码，浏览器端用 Moon
 
 ```powershell
 # 1. 目录、证书、防火墙、自启（管理员 PowerShell）
-.\deploy\win\install.ps1 -Jar ..\portal\target\gal-world-portal-<version>.jar
+.\deploy\win\install.ps1 -Jar ..\portal\target\moeshelf-portal-<version>.jar
 
 # 2. 安装 Sunshine（从 LizardByte/Sunshine Releases 取安装包）
 msiexec /i Sunshine-Windows-AMD64-installer.msi /qn
@@ -112,8 +112,8 @@ Add-Content 'C:\Program Files\Sunshine\config\sunshine.conf' 'virtual_sink = CAB
 Restart-Service SunshineService
 
 # 5. Moonlight Web（浏览器端串流网关）
-#    解压 moonlight-web-x86_64-pc-windows-gnu.zip 到 %USERPROFILE%\galworld\moonlight-web
-cd $env:USERPROFILE\galworld\moonlight-web
+#    解压 moonlight-web-x86_64-pc-windows-gnu.zip 到 %USERPROFILE%\moeshelf\moonlight-web
+cd $env:USERPROFILE\moeshelf\moonlight-web
 .\web-server.exe config generate
 #    注册自启：schtasks 或计划任务，工作目录为本目录，执行 web-server.exe
 
@@ -123,7 +123,7 @@ cd $env:USERPROFILE\galworld\moonlight-web
 
 # 7. 把门户指向串流页（stream.html 的 hostId/appId 来自 Moonlight Web 的地址栏）
 #    在门户启动参数里加：
-#    --galworld.stream-url=http://localhost:8080/stream.html?hostId=<id>&appId=<id>
+#    --moeshelf.stream-url=http://localhost:8080/stream.html?hostId=<id>&appId=<id>
 ```
 
 **部署后检查**：设置页「环境信息」的四个分组
@@ -178,7 +178,7 @@ Windows 侧的约定：
 - 进程是 Portal 的子进程，但 Portal 退出不会连带结束它；重启 Portal 后靠 pid 文件恢复识别。
 - 进程不存在且没有「用户主动停止」标记 → 判定为崩溃（`FAILED`），与 systemd 的 `failed` 语义一致。
   该状态会一直保持到用户重启或主动停止，刷新页面不会丢失。
-- 端口：所有游戏共用 Moonlight Web。`galworld.stream-url` 未配置时，`/play/:id` 按
+- 端口：所有游戏共用 Moonlight Web。`moeshelf.stream-url` 未配置时，`/play/:id` 按
   `https://<当前主机名>:<PORT>/` 拼接；配置后统一指向该地址。
 
 ---
@@ -187,7 +187,7 @@ Windows 侧的约定：
 
 | 现象 | 检查 |
 |---|---|
-| 环境信息页显示「后端不可用」 | 门户是否在跑：`Get-ScheduledTask GalWorldPortal` / `netstat -ano \| findstr :8088` |
+| 环境信息页显示「后端不可用」 | 门户是否在跑：`Get-ScheduledTask MoeShelfPortal` / `netstat -ano \| findstr :8088` |
 | 串流分组显示异常 | `Get-Service SunshineService`；`https://localhost:47990` 是否可打开 |
 | 音频分组警告 | 声音设备里是否有虚拟声卡；游戏内是否选到了该设备 |
 | 网络分组警告 | `Get-NetFirewallRule -DisplayName 'Sunshine*'` |
@@ -204,5 +204,5 @@ Windows 侧的约定：
 | `portal/src/main/java/io/github/sander_i/service/Session*.java` | 会话门面与两套后端 |
 | `portal/frontend/src/views/SettingsView.vue` | 环境信息页渲染 |
 | `deploy/win/install.ps1` | Windows 首次部署 |
-| `deploy/win/galworld.ps1` | Windows 游戏注册 CLI |
+| `deploy/win/moeshelf.ps1` | Windows 游戏注册 CLI |
 | `deploy/win/uninstall.ps1` | 卸载（默认保留游戏与存档） |

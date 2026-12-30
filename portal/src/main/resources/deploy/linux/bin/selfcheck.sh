@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sander
 
-# Gal World 全栈自检
+# MoeShelf 全栈自检
 #
 # 自启策略：pulse 与 portal 开机自启，游戏会话默认不启动。
 # 因此这里不再假设游戏在跑 —— 只在确实运行时检查其音频链路。
@@ -15,14 +15,14 @@ bad()  { echo "  [FAIL] $1"; FAIL=$((FAIL+1)); }
 skip() { echo "  [SKIP] $1"; SKIP=$((SKIP+1)); }
 
 echo "== 基础设施服务"
-for s in galworld-pulse galworld-portal; do
+for s in moeshelf-pulse moeshelf-portal; do
   st=$(systemctl --user is-active "$s.service" 2>/dev/null)
   [ "$st" = "active" ] && ok "$s active" || bad "$s = $st"
 done
 
 echo "== 游戏单元自启策略（应为 disabled）"
-for s in $(ls ~/galworld/games 2>/dev/null); do
-  en=$(systemctl --user is-enabled "galworld-game@$s.service" 2>/dev/null)
+for s in $(ls ~/moeshelf/games 2>/dev/null); do
+  en=$(systemctl --user is-enabled "moeshelf-game@$s.service" 2>/dev/null)
   [ "$en" = "disabled" ] && ok "$s 未开机自启" || bad "$s = $en（应 disabled）"
 done
 
@@ -41,10 +41,10 @@ curl -sk --max-time 15 -o /dev/null -w '%{http_code}' https://127.0.0.1:8088/set
 
 echo "== 串流端口（仅对正在运行的游戏检查）"
 running=0
-for g in $(ls ~/galworld/games 2>/dev/null); do
-  st=$(systemctl --user is-active "galworld-game@$g.service" 2>/dev/null)
+for g in $(ls ~/moeshelf/games 2>/dev/null); do
+  st=$(systemctl --user is-active "moeshelf-game@$g.service" 2>/dev/null)
   if [ "$st" = "active" ]; then
-    port=$(grep -h '^PORT=' "$HOME/galworld/games/$g/game.env" 2>/dev/null | cut -d= -f2)
+    port=$(grep -h '^PORT=' "$HOME/moeshelf/games/$g/game.env" 2>/dev/null | cut -d= -f2)
     c=$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$port/")
     [ "$c" = "401" ] && ok "$g :$port 401(basic auth)" || bad "$g :$port $c"
     running=$((running+1))
@@ -53,8 +53,8 @@ done
 [ "$running" -eq 0 ] && skip "没有运行中的游戏会话（符合默认不自启策略）"
 
 echo "== 音频链路（仅对正在运行的会话）"
-for g in $(ls ~/galworld/games 2>/dev/null); do
-  st=$(systemctl --user is-active "galworld-game@$g.service" 2>/dev/null)
+for g in $(ls ~/moeshelf/games 2>/dev/null); do
+  st=$(systemctl --user is-active "moeshelf-game@$g.service" 2>/dev/null)
   [ "$st" = "active" ] || continue
   PID=$(pgrep -f "games/$g/.*\.exe" | head -1)
   if [ -n "${PID:-}" ]; then
@@ -68,11 +68,11 @@ done
 # loopback 数量应等于「有过会话」的游戏数，不该有残留或缺失。
 # 注意 failed 状态的单元同样会留下音频链（进程被杀但模块没卸），所以不能只数 active。
 expected=0
-for g in $(ls ~/galworld/games 2>/dev/null); do
-  st=$(systemctl --user is-active "galworld-game@$g.service" 2>/dev/null)
+for g in $(ls ~/moeshelf/games 2>/dev/null); do
+  st=$(systemctl --user is-active "moeshelf-game@$g.service" 2>/dev/null)
   # 只要不是从未启动（inactive 且无标记），就认为会占用一条 loopback
   if [ "$st" = "active" ] || [ "$st" = "failed" ] \
-     || [ -f "$HOME/galworld/data/session-intent/$g.started" ]; then
+     || [ -f "$HOME/moeshelf/data/session-intent/$g.started" ]; then
     expected=$((expected+1))
   fi
 done
@@ -82,14 +82,14 @@ actual=${actual:-0}
   || bad "loopback $actual 条，期望 $expected 条（可能有残留或缺失）"
 
 # 采集源不该有已删除游戏的残留
-stale=$(pactl list short sources 2>/dev/null | grep -oE 'gal_[a-z0-9]+_' | sort -u \
-  | sed 's/gal_//;s/_//' | while read -r id; do
-      [ -d "$HOME/galworld/games/$id" ] || echo "$id"
+stale=$(pactl list short sources 2>/dev/null | grep -oE 'moeshelf_[a-z0-9]+_' | sort -u \
+  | sed 's/moeshelf_//;s/_//' | while read -r id; do
+      [ -d "$HOME/moeshelf/games/$id" ] || echo "$id"
     done | tr '\n' ' ')
 [ -z "${stale// /}" ] && ok "无残留采集源" || bad "残留采集源: $stale"
 
 echo "== 快照"
-latest=$(readlink -f ~/galworld/data/backups/latest 2>/dev/null)
+latest=$(readlink -f ~/moeshelf/data/backups/latest 2>/dev/null)
 # 新装实例还没有任何快照，属正常状态，不算失败
 if [ -z "$latest" ] || [ ! -d "$latest" ]; then
   skip "尚无快照（新装实例正常）"

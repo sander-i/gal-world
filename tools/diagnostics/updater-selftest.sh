@@ -6,12 +6,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 UPD="$HERE/../../deploy/bin/updater.sh"
 
-# 所有路径都指到临时 GALWORLD_ROOT，绝不碰真实 ~/galworld
+# 所有路径都指到临时 MOESHELF_ROOT，绝不碰真实 ~/moeshelf
 TMPROOT="$(mktemp -d)"
 cleanup() { [[ -n "${TMPROOT:-}" && -d "$TMPROOT" ]] && rm -rf "$TMPROOT"; }
 trap cleanup EXIT
-GALWORLD_ROOT="$TMPROOT"
-export GALWORLD_ROOT
+MOESHELF_ROOT="$TMPROOT"
+export MOESHELF_ROOT
 
 # 只加载函数，不执行主流程
 source "$UPD" --source-only
@@ -80,7 +80,7 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "note: 未安装 jq，phase 测试使用最小替身（默认 pretty，-c 紧凑）"
 fi
 
-# --- phase 写入临时 GALWORLD_ROOT，且原子落盘、终态可识别 ---
+# --- phase 写入临时 MOESHELF_ROOT，且原子落盘、终态可识别 ---
 JOB_ID="upd-selftest"
 JOB_STARTED_AT="2026-11-07T00:00:00Z"
 TARGET="0.1.1"
@@ -115,7 +115,7 @@ fi
 if [[ -n "$JAR_TOOL" ]]; then
   mkdir -p "$TMPROOT/approot/BOOT-INF/classes"
   {
-    printf 'galworld:\n  version: 9.9.9\n'
+    printf 'moeshelf:\n  version: 9.9.9\n'
     i=0
     while [[ $i -lt 2000 ]]; do
       printf '# filler line %04d aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' "$i"
@@ -163,7 +163,7 @@ rc=$?
 set -e
 [[ "$rc" -eq 1 ]]
 grep -q '"phase":"failed"' "$STATUS"
-grep -q 'start galworld-portal.service' "$SYSCALLS"
+grep -q 'start moeshelf-portal.service' "$SYSCALLS"
 
 # 2) 终态不被覆盖，但仍尝试拉起门户
 phase success "trap-test"
@@ -180,7 +180,7 @@ set -e
 [[ "$rc" -eq 1 ]]
 grep -q '"phase":"success"' "$STATUS"
 ! grep -q '"phase":"failed"' "$STATUS"
-grep -q 'start galworld-portal.service' "$SYSCALLS"
+grep -q 'start moeshelf-portal.service' "$SYSCALLS"
 
 # 3) 未停服 -> 写 failed，但不调用 start
 phase downloading "trap-test"

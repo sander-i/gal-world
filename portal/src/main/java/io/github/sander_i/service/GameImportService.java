@@ -134,9 +134,9 @@ public class GameImportService {
                              SessionService sessions, CommandRunner runner,
                              GameExeScanner exeScanner, GameSlotAllocator allocator,
                              GameImportValidator validator, SaveService saves,
-                             @Value("${galworld.import.font:/usr/share/fonts/truetype/wqy/wqy-microhei.ttc}")
+                             @Value("${moeshelf.import.font:/usr/share/fonts/truetype/wqy/wqy-microhei.ttc}")
                              String fontPath,
-                             @Value("${galworld.import.font-script:}")
+                             @Value("${moeshelf.import.font-script:}")
                              String fontScript,
                              Exec exec) {
         this.paths = paths;
@@ -597,7 +597,7 @@ public class GameImportService {
         Map<String, String> env = new LinkedHashMap<>();
         env.put("WINEPREFIX", prefix.toString());
         env.put("WINEDEBUG", "-all");
-        env.put("GALWORLD_ROOT", paths.root().toString());
+        env.put("MOESHELF_ROOT", paths.root().toString());
         int exit = exec.streaming(run, List.of("bash", script.toString(), prefix.toString()),
                 env, FONTS_TIMEOUT);
         if (exit != 0) {

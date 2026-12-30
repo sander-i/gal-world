@@ -166,7 +166,7 @@ public class WindowsEnvProbe implements EnvProbe {
                                 "Invoke-WebRequest https://localhost:" + SUNSHINE_WEB_PORT + " -SkipCertificateCheck",
                                 I18n.t("首次访问会要求设置用户名密码")),
                         EnvCommand.powershell(I18n.t("注册游戏示例"),
-                                I18n.t("galworld.ps1 add sample-game --name '示例游戏' --exe 'D:\\Games\\sample-game\\game.exe'"),
+                                I18n.t("moeshelf.ps1 add sample-game --name '示例游戏' --exe 'D:\\Games\\sample-game\\game.exe'"),
                                 I18n.t("Windows 下 port 统一指向 Moonlight Web"))),
                 perms,
                 List.of(EnvCommand.powershell(I18n.t("提升到管理员"),
